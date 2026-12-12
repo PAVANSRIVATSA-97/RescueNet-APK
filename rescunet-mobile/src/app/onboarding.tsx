@@ -33,13 +33,14 @@ export default function OnboardingScreen() {
   const { colors } = useTheme();
   const toast = useToast();
   const insets = useSafeAreaInsets();
-  const { completeOnboarding } = useOwner();
-  const [mode, setMode] = useState<Mode>('create');
+  const { completeOnboarding, lastEmail } = useOwner();
+  // After a log out, start on "Sign in" with that email; "Create a profile" stays one tap away.
+  const [mode, setMode] = useState<Mode>(lastEmail ? 'signin' : 'create');
   /** Set when the email typed in "Create" already has a profile: offers "Sign in instead". */
   const [emailTaken, setEmailTaken] = useState(false);
 
   // Sign in
-  const [signInEmail, setSignInEmail] = useState('');
+  const [signInEmail, setSignInEmail] = useState(lastEmail ?? '');
   const [signInPin, setSignInPin] = useState('');
   const [signInError, setSignInError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
@@ -306,12 +307,15 @@ export default function OnboardingScreen() {
               </View>
             ) : null}
             <Button title="Sign in" icon="log-in" onPress={signIn} loading={signingIn} />
-            <Pressable onPress={() => setMode('create')} hitSlop={8} style={{ alignSelf: 'center' }}>
-              <Text style={{ color: colors.primary, fontWeight: '700' }}>New to RescuNet? Create a profile</Text>
-            </Pressable>
             <Text style={{ color: colors.textMuted, fontSize: 12, textAlign: 'center' }}>
               Signing in here signs your profile out of any other phone. 5 wrong PINs lock sign-in for 15 minutes.
             </Text>
+            <View style={[styles.inline, { marginTop: 8 }]}>
+              <View style={[styles.rule, { backgroundColor: colors.border }]} />
+              <Text style={{ color: colors.textMuted, fontSize: 12, fontWeight: '700' }}>NEW USER?</Text>
+              <View style={[styles.rule, { backgroundColor: colors.border }]} />
+            </View>
+            <Button title="Create a new profile" icon="person-add" variant="ghost" onPress={() => setMode('create')} />
           </>
         ) : (
           <>
@@ -544,6 +548,7 @@ const styles = StyleSheet.create({
   h2: { fontSize: 16, fontWeight: '800' },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   inline: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  rule: { flex: 1, height: StyleSheet.hairlineWidth },
   input: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15 },
   sendBtn: { minWidth: 104, height: 48, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   verified: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999 },

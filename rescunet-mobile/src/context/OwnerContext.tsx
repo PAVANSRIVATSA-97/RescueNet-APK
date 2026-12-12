@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as api from '@/lib/api';
-import { clearOwnerSession, loadOwnerSession, saveOwnerSession, type OwnerSession } from '@/lib/storage';
+import { clearOwnerSession, loadLastEmail, loadOwnerSession, saveLastEmail, saveOwnerSession, type OwnerSession } from '@/lib/storage';
 import type { Incident, OwnerProfile } from '@/lib/types';
 
 type Status = 'loading' | 'none' | 'ready';
@@ -21,6 +21,10 @@ interface OwnerValue {
   setBiometricsEnabled: (on: boolean) => Promise<void>;
   /** Removes the profile from this device (shows onboarding again). */
   signOut: () => Promise<void>;
+  /** Logs out: stops this phone's pushes and opens the sign-in screen with the email filled in. */
+  logOut: () => Promise<void>;
+  /** Email of the profile last logged out on this phone; onboarding starts on "Sign in" when set. */
+  lastEmail: string | null;
 }
 
 const OwnerContext = createContext<OwnerValue | null>(null);
@@ -29,10 +33,14 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>('loading');
   const [session, setSession] = useState<OwnerSession | null>(null);
   const [myIncidents, setMyIncidents] = useState<Incident[]>([]);
+  const [lastEmail, setLastEmail] = useState<string | null>(null);
   const sessionRef = useRef<OwnerSession | null>(null);
 
   const apply = useCallback(async (next: OwnerSession | null) => {
-    if (next) await saveOwnerSession(next);
+    if (next) {
+      await Promise.all([saveOwnerSession(next), saveLastEmail(null)]);
+      setLastEmail(null);
+    }
     else await clearOwnerSession();
     sessionRef.current = next;
     setSession(next);
@@ -49,14 +57,19 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
         setMyIncidents(incidents);
         await apply({ profile, token: s.token });
       } catch (e) {
-        if (e instanceof api.ApiError && e.status === 401 && sessionRef.current?.token === s.token) await apply(null);
+        if (e instanceof api.ApiError && e.status === 401 && sessionRef.current?.token === s.token) {
+          await saveLastEmail(s.profile.email);
+          setLastEmail(s.profile.email);
+          await apply(null);
+        }
       }
     },
     [apply],
   );
 
   useEffect(() => {
-    loadOwnerSession().then((saved) => {
+    Promise.all([loadOwnerSession(), loadLastEmail()]).then(([saved, email]) => {
+      setLastEmail(saved ? null : email);
       sessionRef.current = saved;
       setSession(saved);
       setStatus(saved ? 'ready' : 'none');
@@ -90,6 +103,22 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
     [apply],
   );
 
+  const signOut = useCallback(async () => {
+    await saveLastEmail(null);
+    setLastEmail(null);
+    await apply(null);
+  }, [apply]);
+
+  const logOut = useCallback(async () => {
+    const s = sessionRef.current;
+    if (!s) return;
+    // Best effort: this phone should stop getting this profile's alerts. Offline is fine.
+    api.registerDevice(s.token, { expoPushToken: null }).catch(() => {});
+    await saveLastEmail(s.profile.email);
+    setLastEmail(s.profile.email);
+    await apply(null);
+  }, [apply]);
+
   const value = useMemo<OwnerValue>(
     () => ({
       status,
@@ -100,9 +129,11 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
       applyMyIncident,
       completeOnboarding,
       setBiometricsEnabled,
-      signOut: () => apply(null),
+      signOut,
+      logOut,
+      lastEmail,
     }),
-    [status, session, myIncidents, refreshProfile, applyMyIncident, completeOnboarding, setBiometricsEnabled, apply],
+    [status, session, myIncidents, refreshProfile, applyMyIncident, completeOnboarding, setBiometricsEnabled, signOut, logOut, lastEmail],
   );
 
   return <OwnerContext.Provider value={value}>{children}</OwnerContext.Provider>;

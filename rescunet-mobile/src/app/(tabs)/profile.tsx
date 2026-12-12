@@ -31,7 +31,7 @@ const THEME_OPTIONS: { value: ThemePref; label: string; icon: keyof typeof Ionic
 export default function ProfileScreen() {
   const { colors, pref, setPref } = useTheme();
   const toast = useToast();
-  const { profile, myIncidents, setBiometricsEnabled, signOut } = useOwner();
+  const { profile, myIncidents, setBiometricsEnabled, logOut } = useOwner();
   const { focusPin } = useApp();
   const { openVerification, declineResolution, busyId } = useSafety();
   const [bio, setBio] = useState<BiometricSupport | null>(null);
@@ -70,13 +70,13 @@ export default function ProfileScreen() {
     }
   };
 
-  const removeProfile = () =>
+  const confirmLogOut = () =>
     Alert.alert(
-      'Remove profile from this phone?',
-      'You can sign in again any time with your email and Security PIN.',
+      'Log out?',
+      `You can sign in again any time with ${profile?.email ?? 'your email'} and your Security PIN. Your emergency pins and history stay saved.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: () => signOut() },
+        { text: 'Log out', style: 'destructive', onPress: () => logOut() },
       ],
     );
 
@@ -246,7 +246,7 @@ export default function ProfileScreen() {
         <Text style={{ color: colors.textMuted, fontSize: 12 }}>Map data © OpenStreetMap contributors · Leaflet</Text>
       </Card>
 
-      <Button title="Remove profile from this phone" variant="ghost" onPress={removeProfile} />
+      <Button title="Log out" icon="log-out-outline" variant="danger" onPress={confirmLogOut} />
 
       <ChangePinModal visible={pinModal} onClose={() => setPinModal(false)} />
     </ScrollView>

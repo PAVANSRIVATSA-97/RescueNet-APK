@@ -123,7 +123,7 @@ export async function declineResolution(id: string, token: string): Promise<Inci
 }
 
 /** POST /api/users/push-token: this phone's Expo push token and/or GPS position. */
-export async function registerDevice(token: string, device: { expoPushToken?: string; location?: GeoPoint }): Promise<void> {
+export async function registerDevice(token: string, device: { expoPushToken?: string | null; location?: GeoPoint }): Promise<void> {
   await request('/api/users/push-token', { method: 'POST', body: device, token });
 }
 

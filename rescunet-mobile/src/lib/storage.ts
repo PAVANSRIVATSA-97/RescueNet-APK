@@ -12,6 +12,7 @@ const KEYS = {
   ownerContact: 'rescunet.owner_contact', // { email, emailVerified, phone, countryCode }
   ownerToken: 'rescunet.owner_token',
   legacyIdentity: 'rescunet.identity', // pre-profile contact details, removed on setup
+  lastEmail: 'rescunet.last_email', // set on log out: onboarding opens on "Sign in" with it filled in
 } as const;
 
 async function getJSON<T>(key: string, fallback: T): Promise<T> {
@@ -110,4 +111,17 @@ export async function clearOwnerSession(): Promise<void> {
     SecureStore.deleteItemAsync(KEYS.ownerContact),
     SecureStore.deleteItemAsync(KEYS.ownerToken),
   ]);
+}
+
+// ---- Last signed-out email (log out → sign-in screen) ----
+export async function loadLastEmail(): Promise<string | null> {
+  try {
+    return await SecureStore.getItemAsync(KEYS.lastEmail);
+  } catch {
+    return null;
+  }
+}
+export async function saveLastEmail(email: string | null): Promise<void> {
+  if (email) await SecureStore.setItemAsync(KEYS.lastEmail, email);
+  else await SecureStore.deleteItemAsync(KEYS.lastEmail);
 }
