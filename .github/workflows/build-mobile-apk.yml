@@ -23,27 +23,30 @@ jobs:
     env:
       EXPO_PUBLIC_API_URL: https://rescunet-api.vercel.app
       NODE_OPTIONS: --max-old-space-size=4096
-      # Push notifications: repository variable with the Expo project id (expo.dev → project → ID).
+      # Optional, for push notifications: repository variable with the Expo project id.
+      # v1.0.0 ships without push (the app refreshes every 30 seconds instead).
       EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # Expo SDK 58 requires Node >= 22.13 (Node 20 is reported as unsupported).
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: rescunet-mobile/package-lock.json
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
+      # No setup-android step: ubuntu-latest ships the Android SDK with licenses accepted
+      # (ANDROID_HOME is set), and setup-android@v3 fails trying to install the removed
+      # legacy "tools" package. Gradle downloads any missing platform/build-tools itself.
 
       - name: Cache Gradle
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.gradle/caches
@@ -57,20 +60,18 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
-      # Push notifications on Android: repository secret GOOGLE_SERVICES_JSON holds the
-      # contents of google-services.json from Firebase. Skipped when it is not set.
-      - name: Add Firebase config
+      # Optional, for push notifications on Android: repository secret GOOGLE_SERVICES_JSON
+      # with the contents of Firebase's google-services.json. Without it (and EAS_PROJECT_ID)
+      # the APK builds normally and the app uses its 30-second refresh instead of push.
+      - name: Add Firebase config (optional)
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
-            echo "google-services.json written"
+            echo "google-services.json written: push notifications enabled"
           else
-            echo "::warning::GOOGLE_SERVICES_JSON secret not set: this APK will not receive push notifications."
-          fi
-          if [ -z "$EAS_PROJECT_ID" ]; then
-            echo "::warning::EAS_PROJECT_ID variable not set: this APK cannot get an Expo push token."
+            echo "No GOOGLE_SERVICES_JSON secret: building without push notifications"
           fi
 
       - name: Generate native Android project
@@ -92,7 +93,7 @@ jobs:
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "path=rescunet-mobile/$NAME" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ steps.apk.outputs.name }}
           path: ${{ steps.apk.outputs.path }}
