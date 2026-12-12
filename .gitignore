@@ -13,11 +13,25 @@ npm-debug.log*
 rescunet-mobile/android/
 rescunet-mobile/ios/
 
-# Firebase config for Android push (written by CI from a secret)
-rescunet-mobile/google-services.json
+# Firebase config for Android push (written by CI from a secret / variable)
+google-services.json
 
-# Local Claude Code settings
+# Secrets and signing keys: never commit
+/credentials/
+*-firebase-adminsdk-*.json
+*.jks
+*.keystore
+*.p8
+*.p12
+*.pem
+
+# Local Claude Code settings and notes
 .claude/settings.local.json
+/CLAUDE.md
+
+# Personal documents kept next to the project
+/RescuNet-Project-Overview.pdf
+/RescuNet-Push-Setup.html
 
 # Built APKs (except the copy kept for direct download)
 *.apk
