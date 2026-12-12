@@ -19,5 +19,6 @@ rescunet-mobile/google-services.json
 # Local Claude Code settings
 .claude/settings.local.json
 
-# Built APKs
+# Built APKs (except the copy kept for direct download)
 *.apk
+!downloads/*.apk

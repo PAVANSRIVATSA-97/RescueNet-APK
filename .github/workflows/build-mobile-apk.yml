@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # Committing the built APK (downloads/) or docs shouldn't start another build.
+    paths-ignore:
+      - 'downloads/**'
+      - '**.md'
   workflow_dispatch:
 
 permissions:
@@ -80,9 +84,11 @@ jobs:
       # A debug APK loads its JavaScript from a dev server, so it shows a red error
       # screen when installed on its own. The release variant bundles the JS; Expo's
       # template signs it with the debug keystore, so it installs like a debug build.
+      # 64-bit ARM only (every modern Android phone): about a third of the size of an
+      # all-architecture APK, small enough to keep a copy in the repo's downloads/.
       - name: Build APK
         working-directory: rescunet-mobile/android
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
 
       - name: Name the APK
         id: apk
