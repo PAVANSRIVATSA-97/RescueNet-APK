@@ -1,0 +1,54 @@
+// POST /api/auth/send-email-otp  { email }  → emails a 6-digit code
+import { collections } from '../../lib/db';
+import { HttpError, body, route } from '../../lib/http';
+import { sendOtpEmail } from '../../lib/mailer';
+import { generateOtp, hashSecret } from '../../lib/security';
+import * as v from '../../lib/validate';
+
+const CODE_TTL_MS = 10 * 60 * 1000;
+const RESEND_COOLDOWN_MS = 60 * 1000;
+const MAX_SENDS = 5; // per record; the record expires 10 minutes after the last send
+
+export default route({
+  POST: async (req, res) => {
+    const email = v.email(body(req).email);
+    const { emailOtps } = await collections();
+    const now = Date.now();
+    const existing = await emailOtps.findOne({ email });
+    const live = existing && existing.expiresAt.getTime() > now ? existing : null;
+
+    if (live) {
+      const wait = live.lastSentAt.getTime() + RESEND_COOLDOWN_MS - now;
+      if (wait > 0) throw new HttpError(429, `Please wait ${Math.ceil(wait / 1000)} seconds before requesting another code.`);
+      if (live.sends >= MAX_SENDS) {
+        const mins = Math.ceil((live.expiresAt.getTime() - now) / 60000);
+        throw new HttpError(429, `Too many codes requested. Try again in ${mins} minute${mins === 1 ? '' : 's'}.`);
+      }
+    }
+
+    const code = generateOtp();
+    await emailOtps.updateOne(
+      { email },
+      {
+        $set: {
+          otpHash: hashSecret(code),
+          attempts: 0,
+          sends: (live?.sends ?? 0) + 1,
+          lastSentAt: new Date(now),
+          expiresAt: new Date(now + CODE_TTL_MS),
+        },
+      },
+      { upsert: true },
+    );
+
+    try {
+      await sendOtpEmail(email, code);
+    } catch (err) {
+      console.error('OTP email failed:', err);
+      await emailOtps.deleteOne({ email });
+      throw new HttpError(502, 'Could not send the verification email. Please try again in a moment.');
+    }
+
+    return res.status(200).json({ success: true, resendInSeconds: RESEND_COOLDOWN_MS / 1000, expiresInSeconds: CODE_TTL_MS / 1000 });
+  },
+});

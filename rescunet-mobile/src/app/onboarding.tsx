@@ -1,0 +1,440 @@
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import type { CountryCode } from 'libphonenumber-js/max';
+import { CountryPicker } from '@/components/CountryPicker';
+import { Button, Card, Field, SectionLabel } from '@/components/ui';
+import { useOwner } from '@/context/OwnerContext';
+import * as api from '@/lib/api';
+import { authenticate, biometricLabel, getBiometricSupport, type BiometricSupport } from '@/lib/biometrics';
+import { DEFAULT_COUNTRY, checkPhone, countryOf, exampleFor, flagOf, formatAsYouType } from '@/lib/phone';
+import { EMAIL_RE } from '@/lib/validation';
+import { useTheme } from '@/theme/ThemeContext';
+import { useToast } from '@/components/Toast';
+
+const CODE_LENGTH = 6;
+const PIN_RE = /^\d{4,6}$/;
+
+export default function OnboardingScreen() {
+  const { colors } = useTheme();
+  const toast = useToast();
+  const insets = useSafeAreaInsets();
+  const { completeOnboarding } = useOwner();
+
+  const [name, setName] = useState('');
+
+  // Email + OTP
+  const [email, setEmail] = useState('');
+  const [codeSent, setCodeSent] = useState(false);
+  const [cooldownEnd, setCooldownEnd] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const [code, setCode] = useState('');
+  const [sending, setSending] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [verified, setVerified] = useState<{ email: string; token: string } | null>(null);
+  const codeRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  // Phone
+  const [country, setCountry] = useState<CountryCode>(DEFAULT_COUNTRY);
+  const [phone, setPhone] = useState('');
+  const [phoneTouched, setPhoneTouched] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  // PIN + biometrics
+  const [pin, setPin] = useState('');
+  const [pin2, setPin2] = useState('');
+  const [pinTouched, setPinTouched] = useState(false);
+  const [bio, setBio] = useState<BiometricSupport | null>(null);
+  const [bioOn, setBioOn] = useState(false);
+  const [bioBusy, setBioBusy] = useState(false);
+
+  const [attempted, setAttempted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    getBiometricSupport().then(setBio);
+  }, []);
+
+  // Tick the resend countdown.
+  useEffect(() => {
+    if (cooldownEnd <= Date.now()) return;
+    const t = setInterval(() => {
+      const n = Date.now();
+      setNow(n);
+      if (n >= cooldownEnd) clearInterval(t);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [cooldownEnd]);
+  const cooldown = Math.max(0, Math.ceil((cooldownEnd - now) / 1000));
+
+  const sendCode = async () => {
+    const e = email.trim().toLowerCase();
+    if (!EMAIL_RE.test(e)) return setEmailError('Enter a valid email address first.');
+    setSending(true);
+    setEmailError(null);
+    try {
+      const r = await api.sendEmailOtp(e);
+      const end = Date.now() + r.resendInSeconds * 1000;
+      setNow(Date.now());
+      setCooldownEnd(end);
+      setCodeSent(true);
+      setCode('');
+      setTimeout(() => codeRef.current?.focus(), 150);
+    } catch (err) {
+      setEmailError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const verifyCode = async (value: string) => {
+    setVerifying(true);
+    setEmailError(null);
+    try {
+      const r = await api.verifyEmailOtp(email.trim().toLowerCase(), value);
+      setVerified({ email: r.email, token: r.emailVerificationToken });
+    } catch (err) {
+      setCode('');
+      setEmailError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const onCodeChange = (t: string) => {
+    const digits = t.replace(/\D/g, '').slice(0, CODE_LENGTH);
+    setCode(digits);
+    if (digits.length === CODE_LENGTH && !verifying) verifyCode(digits);
+  };
+
+  const changeEmail = () => {
+    setVerified(null);
+    setCodeSent(false);
+    setCode('');
+  };
+
+  const onPhoneChange = (text: string) => {
+    let digits = text.replace(/\D/g, '');
+    // Deleting a bracket or space shouldn't leave the digits unchanged: drop the last digit instead.
+    if (text.length < phone.length && digits === phone.replace(/\D/g, '')) digits = digits.slice(0, -1);
+    setPhone(formatAsYouType(digits, country));
+  };
+
+  const pickCountry = (c: CountryCode) => {
+    setCountry(c);
+    setPhone((p) => formatAsYouType(p, c));
+  };
+
+  const setupBiometrics = async () => {
+    setBioBusy(true);
+    try {
+      const r = await authenticate('Set up RescuNet unlock');
+      if (r.success) setBioOn(true);
+      else if (r.error !== 'user_cancel' && r.error !== 'system_cancel' && r.error !== 'app_cancel') {
+        toast.show({ kind: 'warning', title: 'Not set up', message: 'Biometric check did not pass. Try again, or use your Security PIN only.' });
+      }
+    } finally {
+      setBioBusy(false);
+    }
+  };
+
+  const phoneCheck = checkPhone(phone, country);
+  const showPhoneError = (phoneTouched || attempted) && !phoneCheck.ok;
+  const pinError = !PIN_RE.test(pin) ? 'Use 4 to 6 digits.' : pin2 && pin !== pin2 ? 'The PINs do not match.' : null;
+  const showPinError = (pinTouched || attempted) && (pin.length > 0 || attempted) && !!pinError;
+  const confirmError = (pinTouched || attempted) && pin2.length > 0 && pin !== pin2;
+  const example = exampleFor(country);
+  const selected = countryOf(country);
+
+  const submit = async () => {
+    setAttempted(true);
+    const problems = [
+      !name.trim() && 'your full name',
+      !verified && 'a verified email',
+      !phoneCheck.ok && 'a valid phone number',
+      (!PIN_RE.test(pin) || pin !== pin2) && 'a matching 4 to 6 digit PIN',
+    ].filter(Boolean);
+    if (problems.length || !verified || !phoneCheck.ok) {
+      return toast.show({ kind: 'info', title: 'Almost there', message: `Please add ${problems.join(', ')}.` });
+    }
+    setSubmitting(true);
+    try {
+      const session = await api.createProfile({
+        name: name.trim(),
+        email: verified.email,
+        emailVerificationToken: verified.token,
+        phone: phoneCheck.e164,
+        countryCode: country,
+        pin,
+        biometricsEnabled: bioOn,
+      });
+      await completeOnboarding({ profile: session.profile, token: session.ownerToken });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof api.ApiError && err.status === 401) changeEmail();
+      toast.show({ kind: 'error', title: 'Could not create profile', message: msg });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const bioName = bio ? biometricLabel(bio.kind) : 'Biometrics';
+
+  return (
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView
+        contentContainerStyle={[styles.container, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 40 }]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={{ gap: 6 }}>
+          <MaterialCommunityIcons name="shield-account" size={44} color={colors.primary} />
+          <Text style={[styles.h1, { color: colors.text }]}>Create Owner Profile</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 14, lineHeight: 20 }}>
+            This phone belongs to you. Your profile lets you report emergencies and confirm you&apos;re safe with your
+            fingerprint or a PIN only you know.
+          </Text>
+        </View>
+
+        {/* 1. Name */}
+        <Field label="Full name" value={name} onChangeText={setName} autoComplete="name" textContentType="name" placeholder="Your full name" maxLength={80} />
+
+        {/* 2. Email + OTP */}
+        <View style={{ gap: 6 }}>
+          <View style={styles.rowBetween}>
+            <SectionLabel>Email address</SectionLabel>
+            {verified ? (
+              <View style={[styles.verified, { backgroundColor: colors.success }]}>
+                <Ionicons name="checkmark-circle" size={14} color="#fff" />
+                <Text style={styles.verifiedText}>Verified</Text>
+              </View>
+            ) : null}
+          </View>
+          <View style={styles.inline}>
+            <TextInput
+              value={email}
+              onChangeText={(t) => {
+                setEmail(t);
+                setEmailError(null);
+              }}
+              editable={!verified}
+              placeholder="you@example.com"
+              placeholderTextColor={colors.textMuted}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              textContentType="emailAddress"
+              style={[
+                styles.input,
+                { flex: 1, backgroundColor: colors.surface, borderColor: verified ? colors.success : colors.border, color: colors.text },
+                verified && { opacity: 0.8 },
+              ]}
+            />
+            {verified ? (
+              <Pressable onPress={changeEmail} style={[styles.sendBtn, { borderColor: colors.border }]} hitSlop={6}>
+                <Text style={{ color: colors.text, fontWeight: '700' }}>Change</Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={sendCode}
+                disabled={sending || cooldown > 0}
+                style={[styles.sendBtn, { backgroundColor: colors.primary, borderColor: colors.primary, opacity: sending || cooldown > 0 ? 0.55 : 1 }]}
+                accessibilityRole="button"
+              >
+                {sending ? (
+                  <ActivityIndicator color={colors.onPrimary} />
+                ) : (
+                  <Text style={{ color: colors.onPrimary, fontWeight: '800' }}>
+                    {cooldown > 0 ? `Resend ${cooldown}s` : codeSent ? 'Resend' : 'Send Code'}
+                  </Text>
+                )}
+              </Pressable>
+            )}
+          </View>
+
+          {codeSent && !verified ? (
+            <View style={{ gap: 6, marginTop: 6 }}>
+              <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+                Enter the 6-digit code sent from rescunet.alerts@gmail.com (check spam too).
+              </Text>
+              <Pressable onPress={() => codeRef.current?.focus()} style={styles.codeRow} accessibilityLabel="Verification code">
+                {Array.from({ length: CODE_LENGTH }, (_, i) => {
+                  const ch = code[i];
+                  const active = i === code.length && !verifying;
+                  return (
+                    <View
+                      key={i}
+                      style={[
+                        styles.codeBox,
+                        { backgroundColor: colors.surface, borderColor: active ? colors.primary : colors.border },
+                      ]}
+                    >
+                      <Text style={[styles.codeChar, { color: colors.text }]}>{ch ?? ''}</Text>
+                    </View>
+                  );
+                })}
+              </Pressable>
+              <TextInput
+                ref={codeRef}
+                value={code}
+                onChangeText={onCodeChange}
+                keyboardType="number-pad"
+                textContentType="oneTimeCode"
+                autoComplete="one-time-code"
+                maxLength={CODE_LENGTH}
+                style={styles.hiddenInput}
+                caretHidden
+              />
+              {verifying ? (
+                <View style={styles.inline}>
+                  <ActivityIndicator size="small" color={colors.primary} />
+                  <Text style={{ color: colors.textMuted }}>Checking code…</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+          {emailError ? <Text style={[styles.error, { color: colors.danger }]}>{emailError}</Text> : null}
+        </View>
+
+        {/* 3. Phone */}
+        <View style={{ gap: 6 }}>
+          <SectionLabel>Phone number</SectionLabel>
+          <View style={styles.inline}>
+            <Pressable
+              onPress={() => setPickerOpen(true)}
+              style={[styles.countryBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              accessibilityRole="button"
+              accessibilityLabel={`Country: ${selected.name}, plus ${selected.dial}. Change`}
+            >
+              <Text style={{ fontSize: 20 }}>{flagOf(country)}</Text>
+              <Text style={{ color: colors.text, fontWeight: '800' }}>+{selected.dial}</Text>
+              <Ionicons name="chevron-down" size={14} color={colors.textMuted} />
+            </Pressable>
+            <TextInput
+              value={phone}
+              onChangeText={onPhoneChange}
+              onBlur={() => setPhoneTouched(true)}
+              placeholder={example || 'Phone number'}
+              placeholderTextColor={colors.textMuted}
+              keyboardType="phone-pad"
+              autoComplete="tel"
+              textContentType="telephoneNumber"
+              style={[
+                styles.input,
+                {
+                  flex: 1,
+                  backgroundColor: colors.surface,
+                  color: colors.text,
+                  borderColor: showPhoneError ? colors.danger : phoneCheck.ok ? colors.success : colors.border,
+                },
+              ]}
+            />
+          </View>
+          {showPhoneError && !phoneCheck.ok ? (
+            <Text style={[styles.error, { color: colors.danger }]}>{phoneCheck.error}</Text>
+          ) : (
+            <Text style={{ color: phoneCheck.ok ? colors.success : colors.textMuted, fontSize: 12 }}>
+              {phoneCheck.ok ? `✓ Valid ${selected.name} number` : `${selected.name} format: ${example ? `${example}` : `+${selected.dial} …`}`}
+            </Text>
+          )}
+        </View>
+
+        {/* 4. PIN + biometrics */}
+        <Card style={{ gap: 12 }}>
+          <View style={styles.inline}>
+            <MaterialCommunityIcons name="lock" size={20} color={colors.primary} />
+            <Text style={[styles.h2, { color: colors.text }]}>Owner Security PIN</Text>
+          </View>
+          <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+            4 to 6 digits that only you know. It confirms it&apos;s really you before an emergency is marked resolved.
+          </Text>
+          <Field
+            label="Security PIN"
+            value={pin}
+            onChangeText={(t) => setPin(t.replace(/\D/g, '').slice(0, 6))}
+            onBlur={() => setPinTouched(true)}
+            keyboardType="number-pad"
+            secureTextEntry
+            maxLength={6}
+            placeholder="••••"
+            style={showPinError ? { borderColor: colors.danger } : undefined}
+          />
+          <Field
+            label="Confirm PIN"
+            value={pin2}
+            onChangeText={(t) => setPin2(t.replace(/\D/g, '').slice(0, 6))}
+            onBlur={() => setPinTouched(true)}
+            keyboardType="number-pad"
+            secureTextEntry
+            maxLength={6}
+            placeholder="••••"
+            style={confirmError ? { borderColor: colors.danger } : undefined}
+          />
+          {showPinError || confirmError ? (
+            <Text style={[styles.error, { color: colors.danger }]}>{pinError ?? 'The PINs do not match.'}</Text>
+          ) : null}
+
+          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+          <View style={styles.inline}>
+            <MaterialCommunityIcons name="fingerprint" size={22} color={colors.primary} />
+            <Text style={[styles.h2, { color: colors.text, flex: 1 }]}>Fingerprint / Face Unlock</Text>
+            {bioOn ? <Switch value onValueChange={() => setBioOn(false)} accessibilityLabel="Biometric unlock" /> : null}
+          </View>
+          {!bio ? (
+            <ActivityIndicator color={colors.primary} />
+          ) : bioOn ? (
+            <Text style={{ color: colors.success, fontWeight: '700' }}>✓ {bioName} unlock is set up</Text>
+          ) : bio.available ? (
+            <Button title="Set Up Fingerprint / Face Unlock" icon="finger-print" variant="ghost" onPress={setupBiometrics} loading={bioBusy} />
+          ) : (
+            <Text style={{ color: colors.textMuted, fontSize: 13 }}>
+              {bio.hasHardware
+                ? 'Add a fingerprint or face in your phone’s Settings first, then turn this on later in Profile.'
+                : 'This phone has no fingerprint or face sensor. Your Security PIN will be used instead.'}
+            </Text>
+          )}
+        </Card>
+
+        <Button title="Create profile" icon="shield-checkmark" onPress={submit} loading={submitting} />
+        <Text style={{ color: colors.textMuted, fontSize: 12, textAlign: 'center' }}>
+          Your name and phone are shown on reports you make so rescuers can reach you. Your PIN is stored only as a
+          secure hash.
+        </Text>
+      </ScrollView>
+
+      <CountryPicker visible={pickerOpen} selected={country} onSelect={(c) => pickCountry(c.code)} onClose={() => setPickerOpen(false)} />
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { paddingHorizontal: 20, gap: 18 },
+  h1: { fontSize: 26, fontWeight: '900' },
+  h2: { fontSize: 16, fontWeight: '800' },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  input: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15 },
+  sendBtn: { minWidth: 104, height: 48, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  verified: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999 },
+  verifiedText: { color: '#fff', fontWeight: '800', fontSize: 12 },
+  codeRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  codeBox: { flex: 1, height: 54, borderRadius: 12, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  codeChar: { fontSize: 24, fontWeight: '800' },
+  hiddenInput: { position: 'absolute', width: 1, height: 1, opacity: 0 },
+  countryBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 48, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1 },
+  error: { fontSize: 13, fontWeight: '600' },
+  divider: { height: StyleSheet.hairlineWidth, marginVertical: 2 },
+});

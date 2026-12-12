@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="pinGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#EF4444"/>
+      <stop offset="100%" stop-color="#B91C1C"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="46%" r="36%">
+      <stop offset="0%" stop-color="#EF4444" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#EF4444" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="512" cy="480" r="330" fill="url(#glow)"/>
+  <circle cx="512" cy="480" r="290" fill="none" stroke="#EF4444" stroke-width="6" stroke-opacity="0.28" stroke-dasharray="18 14"/>
+  <circle cx="512" cy="480" r="235" fill="none" stroke="#F87171" stroke-width="4" stroke-opacity="0.35"/>
+  <path d="M512 210 C375 210 268 315 268 448 C268 595 452 742 496 776 C506 783 518 783 528 776 C572 742 756 595 756 448 C756 315 649 210 512 210 Z" fill="url(#pinGrad)"/>
+  <circle cx="512" cy="446" r="142" fill="#FFFFFF"/>
+  <rect x="484" y="366" width="56" height="160" rx="14" fill="#DC2626"/>
+  <rect x="432" y="418" width="160" height="56" rx="14" fill="#DC2626"/>
+</svg>

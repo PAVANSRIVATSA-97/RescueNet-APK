@@ -1,0 +1,23 @@
+# Applies to every project in this repository (each folder also has its own .gitignore).
+node_modules/
+.env
+.env.local
+.env.*.local
+.vercel
+.DS_Store
+.vscode/
+.idea/
+npm-debug.log*
+
+# Generated native folders of the Expo app
+rescunet-mobile/android/
+rescunet-mobile/ios/
+
+# Firebase config for Android push (written by CI from a secret)
+rescunet-mobile/google-services.json
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# Built APKs
+*.apk

@@ -1,0 +1,22 @@
+{
+  "name": "rescunet-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone RescuNet mobile backend (Vercel serverless functions, MongoDB database rescunet_mobile)",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "libphonenumber-js": "^1.13.18",
+    "mongodb": "^6.22.0",
+    "nodemailer": "^10.6.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/nodemailer": "^8.0.2",
+    "typescript": "~5.9"
+  }
+}
