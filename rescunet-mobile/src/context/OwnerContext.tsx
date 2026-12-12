@@ -11,6 +11,8 @@ interface OwnerValue {
   token: string | null;
   /** Emergency pins this owner created (from GET /api/users/profile/:id). */
   myIncidents: Incident[];
+  /** Other people's emergencies this owner offered help on. */
+  helpedIncidents: Incident[];
   /** Re-reads the profile and the owner's pins from the server. */
   refreshProfile: () => Promise<void>;
   /** Replaces one of the owner's pins with a newer copy from the server. */
@@ -33,6 +35,7 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>('loading');
   const [session, setSession] = useState<OwnerSession | null>(null);
   const [myIncidents, setMyIncidents] = useState<Incident[]>([]);
+  const [helpedIncidents, setHelpedIncidents] = useState<Incident[]>([]);
   const [lastEmail, setLastEmail] = useState<string | null>(null);
   const sessionRef = useRef<OwnerSession | null>(null);
 
@@ -45,16 +48,20 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
     sessionRef.current = next;
     setSession(next);
     setStatus(next ? 'ready' : 'none');
-    if (!next) setMyIncidents([]);
+    if (!next) {
+      setMyIncidents([]);
+      setHelpedIncidents([]);
+    }
   }, []);
 
   /** A 401 means the profile was set up again on another phone: sign this one out. */
   const sync = useCallback(
     async (s: OwnerSession) => {
       try {
-        const { profile, incidents } = await api.getProfile(s.profile.userId, s.token);
+        const { profile, incidents, helped } = await api.getProfile(s.profile.userId, s.token);
         if (sessionRef.current?.token !== s.token) return;
         setMyIncidents(incidents);
+        setHelpedIncidents(helped);
         await apply({ profile, token: s.token });
       } catch (e) {
         if (e instanceof api.ApiError && e.status === 401 && sessionRef.current?.token === s.token) {
@@ -82,7 +89,9 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
   }, [sync]);
 
   const applyMyIncident = useCallback((incident: Incident) => {
-    setMyIncidents((list) => (list.some((p) => p.id === incident.id) ? list.map((p) => (p.id === incident.id ? incident : p)) : list));
+    const swap = (list: Incident[]) => (list.some((p) => p.id === incident.id) ? list.map((p) => (p.id === incident.id ? incident : p)) : list);
+    setMyIncidents(swap);
+    setHelpedIncidents(swap);
   }, []);
 
   const completeOnboarding = useCallback(
@@ -125,6 +134,7 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
       profile: session?.profile ?? null,
       token: session?.token ?? null,
       myIncidents,
+      helpedIncidents,
       refreshProfile,
       applyMyIncident,
       completeOnboarding,
@@ -133,7 +143,7 @@ export function OwnerProvider({ children }: { children: ReactNode }) {
       logOut,
       lastEmail,
     }),
-    [status, session, myIncidents, refreshProfile, applyMyIncident, completeOnboarding, setBiometricsEnabled, signOut, logOut, lastEmail],
+    [status, session, myIncidents, helpedIncidents, refreshProfile, applyMyIncident, completeOnboarding, setBiometricsEnabled, signOut, logOut, lastEmail],
   );
 
   return <OwnerContext.Provider value={value}>{children}</OwnerContext.Provider>;

@@ -8,6 +8,7 @@ export const OWNER_TOKEN_TTL_S = 365 * 24 * 60 * 60;
 
 export const EMAIL_TAKEN = 'A user already exists with this email. Sign in instead.';
 export const PHONE_TAKEN = 'A user already exists with this phone number.';
+export const NO_ACCOUNT = 'No account found with this email. Create a profile instead.';
 const MAX_PIN_ATTEMPTS = 5;
 const PIN_LOCK_MS = 15 * 60 * 1000;
 

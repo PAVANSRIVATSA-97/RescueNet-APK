@@ -31,6 +31,8 @@ export interface MapMarkerData {
 export interface LeafletMapHandle {
   /** Fly to a point. offsetY (px) shifts the point up the screen, e.g. above a bottom card. */
   flyTo: (c: LatLng, zoom?: number, offsetY?: number) => void;
+  /** Show a point at once, without animation (e.g. the user's position when the map opens). */
+  jumpTo: (c: LatLng, zoom?: number) => void;
 }
 
 interface Props {
@@ -79,12 +81,25 @@ export const LeafletMap = forwardRef<LeafletMapHandle, Props>(function LeafletMa
     webRef.current?.injectJavaScript(`try{${js}}catch(e){};true;`);
   }, []);
 
+  // A move asked for before the page has loaded would be lost: keep the latest one and
+  // apply it on "ready" (as an instant jump, since the user never saw the map elsewhere).
+  const readyRef = useRef(false);
+  const queuedView = useRef<{ c: LatLng; zoom?: number } | null>(null);
+  const view = useCallback(
+    (js: string, c: LatLng, zoom?: number) => {
+      if (readyRef.current) run(js);
+      else queuedView.current = { c, zoom };
+    },
+    [run],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
-      flyTo: (c, zoom, offsetY) => run(`window.rn.flyTo(${c.latitude},${c.longitude},${zoom ?? 0},${offsetY ?? 0})`),
+      flyTo: (c, zoom, offsetY) => view(`window.rn.flyTo(${c.latitude},${c.longitude},${zoom ?? 0},${offsetY ?? 0})`, c, zoom),
+      jumpTo: (c, zoom) => view(`window.rn.jumpTo(${c.latitude},${c.longitude},${zoom ?? 0})`, c, zoom),
     }),
-    [run],
+    [view],
   );
 
   useEffect(() => {
@@ -110,7 +125,13 @@ export const LeafletMap = forwardRef<LeafletMapHandle, Props>(function LeafletMa
     } catch {
       return;
     }
-    if (msg.type === 'ready') setReady(true);
+    if (msg.type === 'ready') {
+      readyRef.current = true;
+      const q = queuedView.current;
+      queuedView.current = null;
+      if (q) run(`window.rn.jumpTo(${q.c.latitude},${q.c.longitude},${q.zoom ?? 0})`);
+      setReady(true);
+    }
     else if (msg.type === 'marker') onMarkerPress?.(msg.id);
     else if (msg.type === 'press') onMapPress?.({ latitude: msg.lat, longitude: msg.lng });
     else if (msg.type === 'pinMove') onPinMove?.({ latitude: msg.lat, longitude: msg.lng });

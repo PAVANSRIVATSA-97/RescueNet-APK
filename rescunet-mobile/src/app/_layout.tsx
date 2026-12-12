@@ -30,6 +30,16 @@ function RootNavigator() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
         <Stack.Protected guard={status === 'ready'}>
           <Stack.Screen name="(tabs)" />
+          <Stack.Screen
+            name="incident/[id]"
+            options={{
+              headerShown: true,
+              title: 'Emergency details',
+              headerStyle: { backgroundColor: colors.surface },
+              headerTintColor: colors.text,
+              headerShadowVisible: false,
+            }}
+          />
         </Stack.Protected>
         <Stack.Protected guard={status !== 'ready'}>
           <Stack.Screen name="onboarding" />

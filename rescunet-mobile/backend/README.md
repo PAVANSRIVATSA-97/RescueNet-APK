@@ -29,14 +29,14 @@ Every route sends CORS headers (`*`; `GET,POST,PATCH,DELETE,OPTIONS`; `Content-T
 | Method | Path | Auth | Body / query | Response |
 |---|---|---|---|---|
 | GET | `/api/health` | none | none | `{ ok, database }` |
-| POST | `/api/auth/send-email-otp` | none | `{ email }` | `{ success }`; **409** if a profile already uses this email (sign in instead); 60 s resend cooldown, 5 sends per code window |
+| POST | `/api/auth/send-email-otp` | none | `{ email, purpose? }` | `{ success }`. `purpose: "signup"` (default): **409** if a profile already uses this email (sign in instead). `purpose: "reset"` (Forgot PIN): **404** if no profile has this email. 60 s resend cooldown, 5 sends per code window |
 | POST | `/api/auth/verify-email-otp` | none | `{ email, code }` | `{ emailVerificationToken }` (30 min); 5 attempts |
 | POST | `/api/users/profile` | email token in body | `{ name, email, emailVerificationToken, phone, countryCode, pin, biometricsEnabled }` | `201 { user, ownerToken }`; **409** "A user already exists" if the email or phone number is taken |
-| GET | `/api/users/profile/:id` | owner | none | `{ user, incidents }` (this owner's pins) |
+| GET | `/api/users/profile/:id` | owner | none | `{ user, incidents, helped }`: this owner's pins (requests made) and other people's emergencies they offered help on |
 | PATCH | `/api/users/profile/:id` | owner | `{ biometricsEnabled }` | `{ user }` |
 | POST | `/api/users/verify-pin` | owner | `{ pin, incidentId? }` | `{ pinVerificationToken }` (5 min) |
 | PATCH | `/api/users/change-pin` | owner | `{ currentPin, newPin }` | `{ success }`; 401 if `currentPin` is wrong |
-| POST | `/api/users/login` | none | `{ email, pin }` | `{ user, ownerToken }`; 404 if no profile, PIN lockout applies, other phones are signed out |
+| POST | `/api/users/login` | none | `{ email, pin }` or `{ email, emailVerificationToken, newPin }` | `{ user, ownerToken }`; 404 if no profile, PIN lockout applies, other phones are signed out. The second form is **Forgot PIN**: a verified reset code sets a new PIN (once per code) and clears any lockout |
 | POST | `/api/users/push-token` | owner | `{ expoPushToken?, location? }` | `{ pushEnabled, locationUpdatedAt }` |
 | GET | `/api/incidents` | none | `?status=open\|active\|pending_confirmation\|resolved\|all&lat=&lng=&radiusKm=10&limit=` (`open` = active + pending) | `{ incidents }`, newest first; the reporter's email and helpers' phones are omitted |
 | POST | `/api/incidents` | owner | `{ title, category, severity, description?, address?, location }` | `201 { incident, alertedHelpers }`; its id is added to `users.emergencyPinIds`, and everyone else within 10 km gets an "Emergency Nearby" push |

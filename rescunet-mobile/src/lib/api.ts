@@ -138,10 +138,11 @@ export async function resolveIncident(
 
 // ---- Email verification ----
 
-export function sendEmailOtp(email: string) {
+/** signup: new profile (409 if the email has one). reset: "Forgot PIN" (404 if it has none). */
+export function sendEmailOtp(email: string, purpose: 'signup' | 'reset' = 'signup') {
   return request<{ resendInSeconds: number; expiresInSeconds: number }>('/api/auth/send-email-otp', {
     method: 'POST',
-    body: { email },
+    body: { email, purpose },
   });
 }
 
@@ -175,10 +176,26 @@ export async function login(email: string, pin: string): Promise<{ profile: Owne
   return { profile: toProfile(body.user), ownerToken: body.ownerToken };
 }
 
-/** The profile plus every emergency pin this owner created. */
-export async function getProfile(userId: string, token: string): Promise<{ profile: OwnerProfile; incidents: Incident[] }> {
-  const body = await request<{ user: ServerUser; incidents: Incident[] }>(`/api/users/profile/${enc(userId)}`, { token });
-  return { profile: toProfile(body.user), incidents: (body.incidents ?? []).map(normalize) };
+/** "Forgot PIN": with a verified email code, sets a new PIN and signs in (other phones are signed out). */
+export async function resetPin(email: string, emailVerificationToken: string, newPin: string): Promise<{ profile: OwnerProfile; ownerToken: string }> {
+  const body = await request<{ user: ServerUser; ownerToken: string }>('/api/users/login', {
+    method: 'POST',
+    body: { email, emailVerificationToken, newPin },
+  });
+  return { profile: toProfile(body.user), ownerToken: body.ownerToken };
+}
+
+/** The profile, every emergency pin this owner created, and the ones they offered help on. */
+export async function getProfile(
+  userId: string,
+  token: string,
+): Promise<{ profile: OwnerProfile; incidents: Incident[]; helped: Incident[] }> {
+  const body = await request<{ user: ServerUser; incidents: Incident[]; helped?: Incident[] }>(`/api/users/profile/${enc(userId)}`, { token });
+  return {
+    profile: toProfile(body.user),
+    incidents: (body.incidents ?? []).map(normalize),
+    helped: (body.helped ?? []).map(normalize),
+  };
 }
 
 export async function setBiometrics(userId: string, token: string, biometricsEnabled: boolean): Promise<OwnerProfile> {

@@ -1,4 +1,6 @@
-// GET   /api/users/profile/:id   → { user, incidents }   (the owner's own emergency pins, newest first)
+// GET   /api/users/profile/:id   → { user, incidents, helped }
+//   incidents: the owner's own emergency pins (requests), newest first, with helpers' phones
+//   helped:    other people's emergencies the owner offered help on, newest first (public view)
 // PATCH /api/users/profile/:id   { biometricsEnabled }  → { user }
 // Both need "Authorization: Bearer <ownerToken>" for that same user.
 import { collections } from '../../../lib/db';
@@ -15,11 +17,19 @@ export default route({
   GET: async (req, res) => {
     const user = await ownSelf(req);
     const { incidents } = await collections();
-    const pins = await incidents.find({ userId: user._id }).sort({ createdAt: -1 }).limit(500).toArray();
+    const [pins, helped] = await Promise.all([
+      incidents.find({ userId: user._id }).sort({ createdAt: -1 }).limit(500).toArray(),
+      incidents
+        .find({ 'helpers.userId': user._id, userId: { $ne: user._id } })
+        .sort({ createdAt: -1 })
+        .limit(500)
+        .toArray(),
+    ]);
     return res.status(200).json({
       success: true,
       user: toUser(user),
       incidents: pins.map((p) => toIncident(p, { includeEmail: true })),
+      helped: helped.map((p) => toIncident(p)),
     });
   },
 

@@ -17,11 +17,12 @@ const CLOSE_ZOOM = 13;
 const FOCUS_ZOOM = 15;
 /** Pixels to shift a focused pin up so it sits above the detail card. */
 const CARD_OFFSET = 140;
+const LOCATE_TIMEOUT_MS = 8000;
 
 export default function MapScreen() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const { pins, loading, error, refresh, userLocation, requestLocation, selectedPinId, setSelectedPinId, focusRequest } =
+  const { pins, loading, error, refresh, userLocation, locationStatus, requestLocation, selectedPinId, setSelectedPinId, focusRequest } =
     useApp();
   const mapRef = useRef<LeafletMapHandle>(null);
   const centeredOnUser = useRef(false);
@@ -29,12 +30,19 @@ export default function MapScreen() {
   // Centre of the visible map; the 10 km circle and the count follow it as the user pans.
   const [mapCenter, setMapCenter] = useState<LatLng | null>(null);
   const selected = useMemo(() => pins.find((p) => p.id === selectedPinId) ?? null, [pins, selectedPinId]);
+  // Cover the map until the first GPS fix (no world view first); give up after a few seconds.
+  const [gaveUp, setGaveUp] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setGaveUp(true), LOCATE_TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const locating = !userLocation && !focusRequest && locationStatus !== 'denied' && !gaveUp;
 
-  // Center once when the first GPS fix arrives.
+  // Show the user's position straight away when the first GPS fix arrives (no fly-in).
   useEffect(() => {
     if (userLocation && !centeredOnUser.current && !focusRequest) {
       centeredOnUser.current = true;
-      mapRef.current?.flyTo(userLocation, CLOSE_ZOOM);
+      mapRef.current?.jumpTo(userLocation, CLOSE_ZOOM);
     }
   }, [userLocation, focusRequest]);
 
@@ -113,9 +121,22 @@ export default function MapScreen() {
         onCenterChange={setMapCenter}
       />
 
+      {locating ? (
+        <View style={[StyleSheet.absoluteFill, styles.locating, { backgroundColor: colors.background }]} accessibilityLiveRegion="polite">
+          <View style={[styles.locatingIcon, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <MaterialCommunityIcons name="crosshairs-gps" size={34} color={colors.primary} />
+          </View>
+          <Text style={{ color: colors.text, fontSize: 17, fontWeight: '800' }}>Finding your location…</Text>
+          <Text style={{ color: colors.textMuted, fontSize: 13, textAlign: 'center', paddingHorizontal: 40 }}>
+            Showing emergencies within {RADIUS_KM} km of you
+          </Text>
+          <ActivityIndicator color={colors.primary} style={{ marginTop: 6 }} />
+        </View>
+      ) : null}
+
       {/* HUD: live count inside the 10 km circle around the map centre, split by severity */}
       <View
-        style={[styles.hud, { top: insets.top + 8, backgroundColor: colors.overlay, borderColor: colors.border }]}
+        style={[styles.hud, { top: insets.top + 8, backgroundColor: colors.overlay, borderColor: colors.border }, locating && styles.hidden]}
         accessibilityLiveRegion="polite"
         accessibilityLabel={
           total
@@ -245,5 +266,8 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   banner: { position: 'absolute', left: 12, right: 12 },
+  hidden: { display: 'none' },
+  locating: { alignItems: 'center', justifyContent: 'center', gap: 8 },
+  locatingIcon: { width: 72, height: 72, borderRadius: 36, borderWidth: 1, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   cardWrap: { position: 'absolute', left: 12, right: 12, bottom: 12 },
 });

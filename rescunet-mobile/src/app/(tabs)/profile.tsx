@@ -1,15 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { router } from 'expo-router';
-import { MAP_ROUTE } from '@/lib/routes';
+import { router, useFocusEffect } from 'expo-router';
+import { incidentRoute } from '@/lib/routes';
 import Constants from 'expo-constants';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { ChangePinModal } from '@/components/ChangePinModal';
 import { ActionRequiredBanner } from '@/components/ActionRequiredBanner';
 import { Button, Card, SectionLabel } from '@/components/ui';
-import { useApp } from '@/context/AppContext';
 import { useOwner } from '@/context/OwnerContext';
-import { useSafety } from '@/context/SafetyContext';
 import { API_URL } from '@/lib/api';
 import { RESOLVED_STYLE, categoryOf, severityOf } from '@/lib/categories';
 import { authenticate, biometricLabel, getBiometricSupport, type BiometricSupport } from '@/lib/biometrics';
@@ -18,9 +16,6 @@ import { flagOf, formatInternational } from '@/lib/phone';
 import type { ThemePref } from '@/lib/storage';
 import { useTheme } from '@/theme/ThemeContext';
 import { useToast } from '@/components/Toast';
-
-const formatDateTime = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 const THEME_OPTIONS: { value: ThemePref; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { value: 'system', label: 'System', icon: 'phone-portrait-outline' },
@@ -31,9 +26,9 @@ const THEME_OPTIONS: { value: ThemePref; label: string; icon: keyof typeof Ionic
 export default function ProfileScreen() {
   const { colors, pref, setPref } = useTheme();
   const toast = useToast();
-  const { profile, myIncidents, setBiometricsEnabled, logOut } = useOwner();
-  const { focusPin } = useApp();
-  const { openVerification, declineResolution, busyId } = useSafety();
+  const { profile, myIncidents, helpedIncidents, setBiometricsEnabled, logOut, refreshProfile } = useOwner();
+  const [tab, setTab] = useState<'requests' | 'helped'>('requests');
+  const shown = tab === 'requests' ? myIncidents : helpedIncidents;
   const [bio, setBio] = useState<BiometricSupport | null>(null);
   const [bioBusy, setBioBusy] = useState(false);
   const [pinModal, setPinModal] = useState(false);
@@ -41,6 +36,12 @@ export default function ProfileScreen() {
   useEffect(() => {
     getBiometricSupport().then(setBio);
   }, []);
+  // Fresh totals and lists each time the Profile tab is opened.
+  useFocusEffect(
+    useCallback(() => {
+      refreshProfile();
+    }, [refreshProfile]),
+  );
 
   if (!profile) return null;
   const bioName = bio ? biometricLabel(bio.kind) : 'Biometrics';
@@ -116,6 +117,105 @@ export default function ProfileScreen() {
         </View>
       </Card>
 
+      {/* Activity: totals, then the chosen list; each card opens the full details */}
+      <SectionLabel>My activity</SectionLabel>
+      <View style={styles.stats}>
+        {(
+          [
+            { key: 'requests', label: 'Requests made', icon: 'alarm-light', tint: colors.danger, list: myIncidents },
+            { key: 'helped', label: 'Help offered', icon: 'hand-heart', tint: colors.success, list: helpedIncidents },
+          ] as const
+        ).map((s) => {
+          const on = tab === s.key;
+          const open = s.list.filter((i) => i.status !== 'resolved').length;
+          return (
+            <Pressable
+              key={s.key}
+              onPress={() => setTab(s.key)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              accessibilityLabel={`${s.list.length} ${s.label}`}
+              style={[styles.stat, { backgroundColor: colors.surface, borderColor: on ? s.tint : colors.border }]}
+            >
+              <View style={[styles.statIcon, { backgroundColor: s.tint }]}>
+                <MaterialCommunityIcons name={s.icon} size={18} color="#fff" />
+              </View>
+              <Text style={[styles.statNum, { color: colors.text }]}>{s.list.length}</Text>
+              <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13 }}>{s.label}</Text>
+              <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+                {open ? `${open} open · ` : ''}
+                {s.list.length - open} resolved
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {shown.length === 0 ? (
+        <Card style={{ alignItems: 'center', gap: 6 }}>
+          <MaterialCommunityIcons name={tab === 'requests' ? 'alarm-light-outline' : 'hand-heart-outline'} size={28} color={colors.textMuted} />
+          <Text style={{ color: colors.textMuted, textAlign: 'center' }}>
+            {tab === 'requests'
+              ? 'Emergencies you report from the Report tab appear here.'
+              : 'Emergencies you offer help on appear here.'}
+          </Text>
+        </Card>
+      ) : (
+        shown.map((inc) => {
+          const resolved = inc.status === 'resolved';
+          const pending = inc.status === 'pending_confirmation';
+          const cat = categoryOf(inc.category);
+          const sev = severityOf(inc.severity);
+          const helper = inc.resolvedByHelper ?? inc.resolutionRequestedBy;
+          const statusColor = resolved ? RESOLVED_STYLE.color : pending ? colors.warning : sev.color;
+          const sub =
+            tab === 'requests'
+              ? resolved
+                ? helper
+                  ? `Helped by ${helper.name}`
+                  : 'Resolved by you'
+                : pending
+                  ? `${helper?.name ?? 'A helper'} marked it resolved · confirm you're safe`
+                  : inc.helpers.length
+                    ? `${inc.helpers.length} offered help`
+                    : 'Waiting for helpers'
+              : `Requested by ${inc.creatorSnapshot.name}`;
+          return (
+            <Pressable
+              key={inc.id}
+              onPress={() => router.push(incidentRoute(inc.id))}
+              accessibilityRole="button"
+              accessibilityHint="Opens the full details"
+              style={({ pressed }) => [
+                styles.row,
+                { backgroundColor: colors.surface, borderColor: pending && tab === 'requests' ? colors.warning : colors.border, opacity: pressed ? 0.7 : 1 },
+              ]}
+            >
+              <View style={[styles.rowIcon, { backgroundColor: resolved ? RESOLVED_STYLE.color : cat.color }]}>
+                <MaterialCommunityIcons name={resolved ? RESOLVED_STYLE.icon : cat.icon} size={18} color="#fff" />
+              </View>
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={[styles.rowTitle, { color: colors.text }]} numberOfLines={1}>
+                  {inc.title}
+                </Text>
+                <View style={styles.inline}>
+                  <View style={[styles.miniPill, { backgroundColor: statusColor }]}>
+                    <Text style={styles.miniPillText}>{resolved ? 'Resolved' : pending ? (tab === 'requests' ? 'Awaiting you' : 'Pending') : 'Active'}</Text>
+                  </View>
+                  <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                    {cat.label} · {timeAgo(inc.createdAt)}
+                  </Text>
+                </View>
+                <Text style={{ color: colors.textMuted, fontSize: 12 }} numberOfLines={1}>
+                  {sub}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+            </Pressable>
+          );
+        })
+      )}
+
       {/* Security */}
       <SectionLabel>Security</SectionLabel>
       <Card style={{ gap: 14 }}>
@@ -156,88 +256,6 @@ export default function ProfileScreen() {
         })}
       </View>
 
-      <SectionLabel>My emergency pins ({myIncidents.length})</SectionLabel>
-      {myIncidents.length === 0 ? (
-        <Text style={{ color: colors.textMuted }}>Emergencies you report from the Report tab appear here.</Text>
-      ) : (
-        myIncidents.map((inc) => {
-          const resolved = inc.status === 'resolved';
-          const pending = inc.status === 'pending_confirmation';
-          const cat = categoryOf(inc.category);
-          const sev = severityOf(inc.severity);
-          const helper = inc.resolvedByHelper ?? inc.resolutionRequestedBy;
-          return (
-            <Card key={inc.id} style={{ gap: 10, borderColor: pending ? colors.warning : colors.border }}>
-              <View style={styles.rowBetween}>
-                <View style={[styles.catDot, { backgroundColor: resolved ? RESOLVED_STYLE.color : pending ? colors.warning : cat.color }]}>
-                  <MaterialCommunityIcons name={resolved ? RESOLVED_STYLE.icon : pending ? 'timer-sand' : cat.icon} size={16} color="#fff" />
-                </View>
-                <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
-                  {inc.title}
-                </Text>
-                <Text style={{ color: colors.textMuted, fontSize: 12 }}>{timeAgo(inc.createdAt)}</Text>
-              </View>
-
-              {resolved ? (
-                <>
-                  <View style={[styles.pill, { backgroundColor: RESOLVED_STYLE.color }]}>
-                    <Ionicons name="shield-checkmark" size={13} color="#fff" />
-                    <Text style={styles.pillText}>
-                      Resolved · Verified by {inc.verificationMethod === 'biometric' ? 'Biometric' : 'PIN'}
-                    </Text>
-                  </View>
-                  {inc.resolvedAt ? (
-                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                      {formatDateTime(inc.resolvedAt)} · {timeAgo(inc.resolvedAt)}
-                    </Text>
-                  ) : null}
-                  <Text style={{ color: colors.text, fontSize: 13 }}>
-                    <MaterialCommunityIcons name="hand-heart" size={13} color={colors.success} />{' '}
-                    {helper ? `Helped by ${helper.name}` : 'Resolved by you'}
-                  </Text>
-                </>
-              ) : pending ? (
-                <>
-                  <Text style={{ color: colors.warning, fontWeight: '800', fontSize: 13 }}>
-                    {helper?.name ?? 'A helper'} marked this resolved · confirm you are safe
-                  </Text>
-                  <View style={styles.inline}>
-                    <Button
-                      title="Still need help"
-                      variant="ghost"
-                      onPress={() => declineResolution(inc)}
-                      loading={busyId === inc.id}
-                      disabled={!!busyId}
-                      style={{ flex: 1 }}
-                    />
-                    <Button title="I'm safe" icon="shield-checkmark" variant="success" onPress={() => openVerification(inc.id)} style={{ flex: 1 }} />
-                  </View>
-                </>
-              ) : (
-                <>
-                  <Text style={{ color: sev.color, fontWeight: '700', fontSize: 13 }}>
-                    Active · {sev.label} · {cat.label}
-                    {inc.helpers.length ? ` · ${inc.helpers.length} offered help` : ''}
-                  </Text>
-                  <Button title="Cancel / Self-resolve" icon="close-circle-outline" variant="ghost" onPress={() => openVerification(inc.id)} />
-                </>
-              )}
-
-              {resolved ? null : (
-                <Button
-                  title="View on map"
-                  icon="map"
-                  variant="ghost"
-                  onPress={() => {
-                    focusPin(inc.id);
-                    router.navigate(MAP_ROUTE);
-                  }}
-                />
-              )}
-            </Card>
-          );
-        })
-      )}
 
       <SectionLabel>About</SectionLabel>
       <Card style={{ gap: 4 }}>
@@ -273,9 +291,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'transparent',
   },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  title: { fontSize: 15, fontWeight: '800', flex: 1 },
-  pill: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 5, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  pillText: { color: '#fff', fontWeight: '800', fontSize: 12 },
-  catDot: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  stats: { flexDirection: 'row', gap: 12 },
+  stat: { flex: 1, borderWidth: 2, borderRadius: 18, padding: 14, gap: 2 },
+  statIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  statNum: { fontSize: 30, fontWeight: '900', lineHeight: 34 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 16, padding: 12 },
+  rowIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  rowTitle: { fontSize: 15, fontWeight: '800' },
+  miniPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
+  miniPillText: { color: '#fff', fontWeight: '800', fontSize: 11 },
 });

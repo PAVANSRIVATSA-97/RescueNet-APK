@@ -53,6 +53,8 @@ export interface UserDoc {
   // Security bookkeeping
   failedPinAttempts: number;
   pinLockedUntil: Date | null;
+  /** Last "Forgot PIN" reset: email tokens issued before it can't reset again. */
+  pinResetAt?: Date | null;
   tokenVersion: number; // bumped when the profile is set up again: older phones are signed out
   createdAt: Date;
   updatedAt: Date;

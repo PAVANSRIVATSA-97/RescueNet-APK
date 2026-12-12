@@ -40,7 +40,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 export function SafetyProvider({ children }: { children: ReactNode }) {
-  const { status, token, profile, myIncidents } = useOwner();
+  const { status, token, profile, myIncidents, refreshProfile } = useOwner();
   const { pins, refresh, applyIncident, focusPin, userLocation, requestLocation } = useApp();
   const toast = useToast();
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -153,13 +153,14 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
       run(pin, async (t) => {
         const incident = await api.offerHelp(pin.id, t, await here());
         applyIncident(incident);
+        refreshProfile(); // adds it to Profile → Help offered
         toast.show({
           kind: 'success',
           title: 'You offered help',
           message: `${pin.creatorSnapshot.name} has been told you are coming. Call or get directions from the card.`,
         });
       }),
-    [run, here, applyIncident, toast],
+    [run, here, applyIncident, refreshProfile, toast],
   );
 
   const requestResolution = useCallback(
@@ -167,6 +168,7 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
       run(pin, async (t) => {
         const { incident, requesterName, notified } = await api.requestResolution(pin.id, t, await here());
         applyIncident(incident);
+        refreshProfile();
         toast.show({
           kind: 'success',
           title: `Confirmation request sent to ${requesterName}`,
@@ -176,7 +178,7 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
           duration: 5000,
         });
       }),
-    [run, here, applyIncident, toast],
+    [run, here, applyIncident, refreshProfile, toast],
   );
 
   const declineResolution = useCallback(

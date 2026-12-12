@@ -26,6 +26,8 @@ async function ensureIndexes(db: Db) {
     db.collection('incidents').createIndex({ location: '2dsphere' }, { name: 'location_2dsphere' }),
     db.collection('incidents').createIndex({ userId: 1, createdAt: -1 }, { name: 'userId_createdAt' }),
     db.collection('incidents').createIndex({ status: 1, createdAt: -1 }, { name: 'status_createdAt' }),
+    // Profile → "Help offered": emergencies this user offered help on.
+    db.collection('incidents').createIndex({ 'helpers.userId': 1, createdAt: -1 }, { name: 'helpers_userId_createdAt' }),
   ]);
 }
 

@@ -15,11 +15,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import type { CountryCode } from 'libphonenumber-js/max';
 import { CountryPicker } from '@/components/CountryPicker';
+import { ForgotPinFlow } from '@/components/ForgotPinFlow';
 import { Button, Card, Field, SectionLabel } from '@/components/ui';
 import { useOwner } from '@/context/OwnerContext';
 import * as api from '@/lib/api';
 import { authenticate, biometricLabel, getBiometricSupport, type BiometricSupport } from '@/lib/biometrics';
 import { DEFAULT_COUNTRY, checkPhone, countryOf, exampleFor, flagOf, formatAsYouType } from '@/lib/phone';
+import type { OwnerProfile } from '@/lib/types';
 import { EMAIL_RE } from '@/lib/validation';
 import { useTheme } from '@/theme/ThemeContext';
 import { useToast } from '@/components/Toast';
@@ -27,7 +29,7 @@ import { useToast } from '@/components/Toast';
 const CODE_LENGTH = 6;
 const PIN_RE = /^\d{4,6}$/;
 
-type Mode = 'create' | 'signin';
+type Mode = 'create' | 'signin' | 'reset';
 
 export default function OnboardingScreen() {
   const { colors } = useTheme();
@@ -138,6 +140,15 @@ export default function OnboardingScreen() {
     }
   };
 
+  const finishReset = async (session: { profile: OwnerProfile; ownerToken: string }) => {
+    await completeOnboarding({ profile: session.profile, token: session.ownerToken });
+    toast.show({
+      kind: 'success',
+      title: 'Security PIN reset',
+      message: `Welcome back, ${session.profile.name.split(/\s+/)[0]}! Use your new PIN from now on.`,
+    });
+  };
+
   const verifyCode = async (value: string) => {
     setVerifying(true);
     setEmailError(null);
@@ -244,18 +255,22 @@ export default function OnboardingScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={{ gap: 6 }}>
-          <MaterialCommunityIcons name="shield-account" size={44} color={colors.primary} />
-          <Text style={[styles.h1, { color: colors.text }]}>{mode === 'create' ? 'Create Owner Profile' : 'Welcome back'}</Text>
-          <Text style={{ color: colors.textMuted, fontSize: 14, lineHeight: 20 }}>
-            {mode === 'create'
-              ? "This phone belongs to you. Your profile lets you report emergencies and confirm you're safe with your fingerprint or a PIN only you know."
-              : 'Sign in with the email and Security PIN of your RescuNet profile. Your emergency pins and history come back to this phone.'}
+          <MaterialCommunityIcons name={mode === 'reset' ? 'lock-reset' : 'shield-account'} size={44} color={colors.primary} />
+          <Text style={[styles.h1, { color: colors.text }]}>
+            {mode === 'create' ? 'Create Owner Profile' : mode === 'reset' ? 'Reset Security PIN' : 'Welcome back'}
           </Text>
+          {mode === 'reset' ? null : (
+            <Text style={{ color: colors.textMuted, fontSize: 14, lineHeight: 20 }}>
+              {mode === 'create'
+                ? "This phone belongs to you. Your profile lets you report emergencies and confirm you're safe with your fingerprint or a PIN only you know."
+                : 'Sign in with the email and Security PIN of your RescuNet profile. Your emergency pins and history come back to this phone.'}
+            </Text>
+          )}
         </View>
 
         <View style={[styles.segment, { backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}>
           {(['create', 'signin'] as const).map((m) => {
-            const on = mode === m;
+            const on = mode === m || (m === 'signin' && mode === 'reset');
             return (
               <Pressable
                 key={m}
@@ -271,7 +286,16 @@ export default function OnboardingScreen() {
           })}
         </View>
 
-        {mode === 'signin' ? (
+        {mode === 'reset' ? (
+          <ForgotPinFlow
+            initialEmail={signInEmail || email.trim()}
+            onDone={finishReset}
+            onCancel={(e) => {
+              setSignInPin('');
+              goSignIn(e);
+            }}
+          />
+        ) : mode === 'signin' ? (
           <>
             <Field
               label="Email address"
@@ -306,6 +330,17 @@ export default function OnboardingScreen() {
                 <Text style={[styles.error, { color: colors.danger, flex: 1 }]}>{signInError}</Text>
               </View>
             ) : null}
+            <Pressable
+              onPress={() => {
+                setSignInError(null);
+                setMode('reset');
+              }}
+              hitSlop={8}
+              style={{ alignSelf: 'flex-end', marginTop: -4 }}
+              accessibilityRole="button"
+            >
+              <Text style={{ color: colors.primary, fontWeight: '700' }}>Forgot PIN?</Text>
+            </Pressable>
             <Button title="Sign in" icon="log-in" onPress={signIn} loading={signingIn} />
             <Text style={{ color: colors.textMuted, fontSize: 12, textAlign: 'center' }}>
               Signing in here signs your profile out of any other phone. 5 wrong PINs lock sign-in for 15 minutes.

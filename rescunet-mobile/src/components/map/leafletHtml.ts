@@ -97,6 +97,9 @@ body.dark .leaflet-control-attribution a{color:#8ab4f8}
       var z = zoom || map.getZoom();
       var pt = map.project([lat, lng], z).add([0, offsetY || 0]);
       map.flyTo(map.unproject(pt, z), z, { duration:0.6 });
+    },
+    jumpTo: function(lat, lng, zoom){
+      map.setView([lat, lng], zoom || map.getZoom(), { animate:false });
     }
   };
   post({ type:'ready' });
