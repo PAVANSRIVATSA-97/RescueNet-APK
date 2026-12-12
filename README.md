@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="downloads/RescuNet.apk"><b>⬇ Download the APK</b></a> ·
+  <a href="https://github.com/PAVANSRIVATSA-97/RescueNet-APK/raw/main/downloads/RescuNet.apk"><b>⬇ Download the APK</b></a> ·
   <a href="../../releases">All releases</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#tech-stack">Tech stack</a>
@@ -143,7 +143,7 @@ Full reference: [backend README](rescunet-mobile/backend/README.md).
 
 ## Download and install
 
-1. Download **[`downloads/RescuNet.apk`](downloads/RescuNet.apk)**, or pick a version from **[Releases](../../releases)**.
+1. Download **[`downloads/RescuNet.apk`](https://github.com/PAVANSRIVATSA-97/RescueNet-APK/raw/main/downloads/RescuNet.apk)**, or pick a version from **[Releases](../../releases)**.
 2. Open the file on your Android phone. If Android asks, allow *Install unknown apps* for your browser or file manager.
 3. Open RescuNet and either **Create profile** (verify your email, add your phone, set a Security PIN) or **Sign in** with the email and PIN of an existing profile.
 
