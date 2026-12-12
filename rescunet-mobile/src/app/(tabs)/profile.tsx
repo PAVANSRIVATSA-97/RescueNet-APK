@@ -73,7 +73,7 @@ export default function ProfileScreen() {
   const removeProfile = () =>
     Alert.alert(
       'Remove profile from this phone?',
-      'You will need to verify your email and set up a new PIN to use RescuNet again.',
+      'You can sign in again any time with your email and Security PIN.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Remove', style: 'destructive', onPress: () => signOut() },

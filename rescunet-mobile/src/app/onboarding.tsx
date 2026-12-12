@@ -27,11 +27,22 @@ import { useToast } from '@/components/Toast';
 const CODE_LENGTH = 6;
 const PIN_RE = /^\d{4,6}$/;
 
+type Mode = 'create' | 'signin';
+
 export default function OnboardingScreen() {
   const { colors } = useTheme();
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const { completeOnboarding } = useOwner();
+  const [mode, setMode] = useState<Mode>('create');
+  /** Set when the email typed in "Create" already has a profile: offers "Sign in instead". */
+  const [emailTaken, setEmailTaken] = useState(false);
+
+  // Sign in
+  const [signInEmail, setSignInEmail] = useState('');
+  const [signInPin, setSignInPin] = useState('');
+  const [signInError, setSignInError] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
 
   const [name, setName] = useState('');
 
@@ -85,6 +96,7 @@ export default function OnboardingScreen() {
     if (!EMAIL_RE.test(e)) return setEmailError('Enter a valid email address first.');
     setSending(true);
     setEmailError(null);
+    setEmailTaken(false);
     try {
       const r = await api.sendEmailOtp(e);
       const end = Date.now() + r.resendInSeconds * 1000;
@@ -95,8 +107,33 @@ export default function OnboardingScreen() {
       setTimeout(() => codeRef.current?.focus(), 150);
     } catch (err) {
       setEmailError(err instanceof Error ? err.message : String(err));
+      if (err instanceof api.ApiError && err.status === 409) setEmailTaken(true);
     } finally {
       setSending(false);
+    }
+  };
+
+  const goSignIn = (prefill?: string) => {
+    if (prefill) setSignInEmail(prefill);
+    setSignInError(null);
+    setMode('signin');
+  };
+
+  const signIn = async () => {
+    const e = signInEmail.trim().toLowerCase();
+    if (!EMAIL_RE.test(e)) return setSignInError('Enter the email address of your profile.');
+    if (!PIN_RE.test(signInPin)) return setSignInError('Enter your 4 to 6 digit Security PIN.');
+    setSigningIn(true);
+    setSignInError(null);
+    try {
+      const session = await api.login(e, signInPin);
+      await completeOnboarding({ profile: session.profile, token: session.ownerToken });
+      toast.show({ kind: 'success', title: `Welcome back, ${session.profile.name.split(/\s+/)[0]}!`, message: 'Your profile and emergency pins are on this phone again.' });
+    } catch (err) {
+      setSignInPin('');
+      setSignInError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSigningIn(false);
     }
   };
 
@@ -185,7 +222,13 @@ export default function OnboardingScreen() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (err instanceof api.ApiError && err.status === 401) changeEmail();
-      toast.show({ kind: 'error', title: 'Could not create profile', message: msg });
+      if (err instanceof api.ApiError && err.status === 409) {
+        const emailTakenNow = /email/i.test(msg);
+        if (emailTakenNow) setEmailTaken(true);
+        toast.show({ kind: 'error', title: 'A user already exists', message: msg });
+      } else {
+        toast.show({ kind: 'error', title: 'Could not create profile', message: msg });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -201,12 +244,77 @@ export default function OnboardingScreen() {
       >
         <View style={{ gap: 6 }}>
           <MaterialCommunityIcons name="shield-account" size={44} color={colors.primary} />
-          <Text style={[styles.h1, { color: colors.text }]}>Create Owner Profile</Text>
+          <Text style={[styles.h1, { color: colors.text }]}>{mode === 'create' ? 'Create Owner Profile' : 'Welcome back'}</Text>
           <Text style={{ color: colors.textMuted, fontSize: 14, lineHeight: 20 }}>
-            This phone belongs to you. Your profile lets you report emergencies and confirm you&apos;re safe with your
-            fingerprint or a PIN only you know.
+            {mode === 'create'
+              ? "This phone belongs to you. Your profile lets you report emergencies and confirm you're safe with your fingerprint or a PIN only you know."
+              : 'Sign in with the email and Security PIN of your RescuNet profile. Your emergency pins and history come back to this phone.'}
           </Text>
         </View>
+
+        <View style={[styles.segment, { backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}>
+          {(['create', 'signin'] as const).map((m) => {
+            const on = mode === m;
+            return (
+              <Pressable
+                key={m}
+                onPress={() => (m === 'signin' ? goSignIn(signInEmail || email.trim()) : setMode('create'))}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                style={[styles.segmentItem, on && { backgroundColor: colors.surface, borderColor: colors.border }]}
+              >
+                <Ionicons name={m === 'create' ? 'person-add' : 'log-in'} size={16} color={on ? colors.primary : colors.textMuted} />
+                <Text style={{ color: on ? colors.text : colors.textMuted, fontWeight: '800' }}>{m === 'create' ? 'Create profile' : 'Sign in'}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {mode === 'signin' ? (
+          <>
+            <Field
+              label="Email address"
+              value={signInEmail}
+              onChangeText={(t) => {
+                setSignInEmail(t);
+                setSignInError(null);
+              }}
+              placeholder="you@example.com"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              textContentType="emailAddress"
+            />
+            <Field
+              label="Security PIN"
+              value={signInPin}
+              onChangeText={(t) => {
+                setSignInPin(t.replace(/\D/g, '').slice(0, 6));
+                setSignInError(null);
+              }}
+              onSubmitEditing={signIn}
+              keyboardType="number-pad"
+              secureTextEntry
+              maxLength={6}
+              placeholder="••••"
+              style={signInError ? { borderColor: colors.danger } : undefined}
+            />
+            {signInError ? (
+              <View style={[styles.errorBox, { borderColor: colors.danger }]}>
+                <Ionicons name="alert-circle" size={18} color={colors.danger} />
+                <Text style={[styles.error, { color: colors.danger, flex: 1 }]}>{signInError}</Text>
+              </View>
+            ) : null}
+            <Button title="Sign in" icon="log-in" onPress={signIn} loading={signingIn} />
+            <Pressable onPress={() => setMode('create')} hitSlop={8} style={{ alignSelf: 'center' }}>
+              <Text style={{ color: colors.primary, fontWeight: '700' }}>New to RescuNet? Create a profile</Text>
+            </Pressable>
+            <Text style={{ color: colors.textMuted, fontSize: 12, textAlign: 'center' }}>
+              Signing in here signs your profile out of any other phone. 5 wrong PINs lock sign-in for 15 minutes.
+            </Text>
+          </>
+        ) : (
+          <>
 
         {/* 1. Name */}
         <Field label="Full name" value={name} onChangeText={setName} autoComplete="name" textContentType="name" placeholder="Your full name" maxLength={80} />
@@ -305,7 +413,15 @@ export default function OnboardingScreen() {
               ) : null}
             </View>
           ) : null}
-          {emailError ? <Text style={[styles.error, { color: colors.danger }]}>{emailError}</Text> : null}
+          {emailError ? (
+            <View style={[styles.errorBox, { borderColor: colors.danger }]}>
+              <Ionicons name="alert-circle" size={18} color={colors.danger} />
+              <Text style={[styles.error, { color: colors.danger, flex: 1 }]}>{emailError}</Text>
+            </View>
+          ) : null}
+          {emailTaken ? (
+            <Button title="Sign in instead" icon="log-in" variant="ghost" onPress={() => goSignIn(email.trim())} />
+          ) : null}
         </View>
 
         {/* 3. Phone */}
@@ -413,6 +529,8 @@ export default function OnboardingScreen() {
           Your name and phone are shown on reports you make so rescuers can reach you. Your PIN is stored only as a
           secure hash.
         </Text>
+          </>
+        )}
       </ScrollView>
 
       <CountryPicker visible={pickerOpen} selected={country} onSelect={(c) => pickCountry(c.code)} onClose={() => setPickerOpen(false)} />
@@ -436,5 +554,18 @@ const styles = StyleSheet.create({
   hiddenInput: { position: 'absolute', width: 1, height: 1, opacity: 0 },
   countryBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 48, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1 },
   error: { fontSize: 13, fontWeight: '600' },
+  errorBox: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 12, padding: 10 },
+  segment: { flexDirection: 'row', borderRadius: 14, borderWidth: 1, padding: 4, gap: 4 },
+  segmentItem: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
   divider: { height: StyleSheet.hairlineWidth, marginVertical: 2 },
 });

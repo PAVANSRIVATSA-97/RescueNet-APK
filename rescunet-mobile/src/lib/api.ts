@@ -169,6 +169,12 @@ export async function createProfile(p: NewProfile): Promise<{ profile: OwnerProf
   return { profile: toProfile(body.user), ownerToken: body.ownerToken };
 }
 
+/** POST /api/users/login: an existing profile on this phone, checked by email + Security PIN. */
+export async function login(email: string, pin: string): Promise<{ profile: OwnerProfile; ownerToken: string }> {
+  const body = await request<{ user: ServerUser; ownerToken: string }>('/api/users/login', { method: 'POST', body: { email, pin } });
+  return { profile: toProfile(body.user), ownerToken: body.ownerToken };
+}
+
 /** The profile plus every emergency pin this owner created. */
 export async function getProfile(userId: string, token: string): Promise<{ profile: OwnerProfile; incidents: Incident[] }> {
   const body = await request<{ user: ServerUser; incidents: Incident[] }>(`/api/users/profile/${enc(userId)}`, { token });

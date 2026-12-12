@@ -17,6 +17,8 @@ const cache: Cache = (g.__rescunetMobileDb ??= { client: null, db: null });
 async function ensureIndexes(db: Db) {
   await Promise.all([
     db.collection('users').createIndex({ email: 1 }, { unique: true, name: 'email_unique' }),
+    // Not unique: older data may hold duplicates; POST /api/users/profile checks it instead.
+    db.collection('users').createIndex({ phone: 1 }, { name: 'phone' }),
     db.collection('users').createIndex({ lastLocation: '2dsphere' }, { name: 'lastLocation_2dsphere' }),
     db.collection('users').createIndex({ expoPushToken: 1 }, { sparse: true, name: 'expoPushToken' }),
     db.collection('email_otps').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: 'expiresAt_ttl' }),

@@ -55,7 +55,8 @@ That last step is the core idea. An emergency can't be closed by mistake, by som
 
 ### 👤 Profile and security
 - **Phone owner profile:** name, a verified email, and a phone number checked against the country you choose (245 countries).
-- **Email verification** with a 6-digit code.
+- **Email verification** with a 6-digit code. One profile per email and per phone number: trying to register either again shows *"A user already exists"*.
+- **Sign in** on a new phone, or after reinstalling, with your **email and Security PIN**. Your profile and pin history come back, and the old phone is signed out.
 - A **Security PIN** (4–6 digits), plus optional **fingerprint / face unlock**.
 - **My emergency pins:** your full history. Resolved ones show a green *Resolved · Verified by Biometric/PIN* badge, the date and time, and who helped.
 - Change your PIN, choose Light / Dark / System theme, or remove the profile from the phone.
@@ -123,7 +124,7 @@ The server enforces every rule in this table, not just the app: the requester ch
 **Endpoints:**
 - `GET /api/health`
 - `POST /api/auth/send-email-otp`, `POST /api/auth/verify-email-otp`
-- `POST /api/users/profile`, `GET|PATCH /api/users/profile/:id`
+- `POST /api/users/profile`, `POST /api/users/login`, `GET|PATCH /api/users/profile/:id`
 - `POST /api/users/verify-pin`, `PATCH /api/users/change-pin`
 - `POST /api/users/push-token`
 - `GET|POST /api/incidents`
@@ -144,7 +145,7 @@ Full reference: [backend README](rescunet-mobile/backend/README.md).
 
 1. Download **[`downloads/RescuNet.apk`](downloads/RescuNet.apk)**, or pick a version from **[Releases](../../releases)**.
 2. Open the file on your Android phone. If Android asks, allow *Install unknown apps* for your browser or file manager.
-3. Open RescuNet, verify your email, and set your Security PIN.
+3. Open RescuNet and either **Create profile** (verify your email, add your phone, set a Security PIN) or **Sign in** with the email and PIN of an existing profile.
 
 > **Requirements:** Android with a 64-bit ARM processor (practically every phone from the last 7+ years), plus location permission. The APK isn't from the Play Store, so Android shows an "unknown app" warning; that's expected.
 >

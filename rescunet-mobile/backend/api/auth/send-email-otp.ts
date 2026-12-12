@@ -1,7 +1,10 @@
 // POST /api/auth/send-email-otp  { email }  → emails a 6-digit code
+// The code is for creating a new profile, so an email that already has one gets
+// 409 straight away (before any email is sent): that person should sign in instead.
 import { collections } from '../../lib/db';
 import { HttpError, body, route } from '../../lib/http';
 import { sendOtpEmail } from '../../lib/mailer';
+import { EMAIL_TAKEN } from '../../lib/owner';
 import { generateOtp, hashSecret } from '../../lib/security';
 import * as v from '../../lib/validate';
 
@@ -12,7 +15,8 @@ const MAX_SENDS = 5; // per record; the record expires 10 minutes after the last
 export default route({
   POST: async (req, res) => {
     const email = v.email(body(req).email);
-    const { emailOtps } = await collections();
+    const { emailOtps, users } = await collections();
+    if (await users.findOne({ email }, { projection: { _id: 1 } })) throw new HttpError(409, EMAIL_TAKEN);
     const now = Date.now();
     const existing = await emailOtps.findOne({ email });
     const live = existing && existing.expiresAt.getTime() > now ? existing : null;
