@@ -32,16 +32,17 @@ The app talks only to the standalone API in [`backend/`](backend/README.md), dep
 | Map | OpenStreetMap through Leaflet (no API key). A dashed 10 km circle and crosshair follow the map centre. The "X Active Emergencies within 10 km" pill updates live as you pan (haversine from the centre). Teardrop badge pins use one colour and icon per category; resolved pins are green with a check; urgent pins pulse. |
 | Report | Severity, category, summary and details. Address autocomplete. GPS pin that you can tap or drag. Autosaved draft and an offline outbox. Reports are sent as the verified owner. |
 | Alerts | Pull-to-refresh list of active incidents. Filter by category or severity; sort by recent or nearest. |
-| Profile | Name, email with the Verified badge, and the formatted phone number. Biometrics toggle. "Change Security PIN" (current PIN required). Theme. **My emergency pins**, loaded from the server for this owner, each with a slider. Remove profile. |
+| Profile | Name, email with the Verified badge, and the formatted phone number. Biometrics toggle. "Change Security PIN" (current PIN required). Theme. **Requests made / Help offered** counters with a list; each entry opens the incident details screen (`src/app/incident/[id].tsx`). **My emergency pins**, loaded from the server for this owner. Log out (sign-in screen keeps the email; **Forgot PIN?** resets it with an email code). Remove profile. |
 
 ### Resolving an incident
 
-1. On your own incident, drag **Slide to Mark as Resolved** all the way. A tap does nothing.
-2. The app posts a high-importance notification: *"Confirm Safety & Resolution: [title] — Tap to verify you are safe"* (`data: { incidentId, action: "VERIFY_RESOLVE" }`). Nothing is resolved yet.
-3. Tapping it opens the verification modal. This works when the app is open, in the background, or closed (`getLastNotificationResponseAsync`). If biometrics are on, the fingerprint or face prompt comes first, with a **Use Security PIN** fallback.
-4. The PIN is checked by `POST /api/users/verify-pin`, which returns a `pinVerificationToken`. Then `PATCH /api/incidents/:id/resolve` marks the incident resolved, and the map and feed refresh.
+1. A helper within 10 km drags **Slide to Mark as Resolved** all the way (a tap does nothing). The incident becomes `pending_confirmation`; nothing is resolved yet.
+2. The server pushes *"Are You Safe? Confirm Resolution"* to the requester (`data: { incidentId, action: "VERIFY_SAFETY", helperName }`, channel `safety-verification`).
+3. Tapping it opens the app on a question: **Yes, I'm safe**, **No, I still need help** (`POST /api/incidents/:id/decline-resolution`) or **View details**. This works when the app is open, in the background, or closed (`getLastNotificationResponseAsync`).
+4. *Yes* starts the check: the fingerprint or face prompt first if biometrics are on, with a **Use Security PIN** fallback. The PIN is checked by `POST /api/users/verify-pin`, which returns a `pinVerificationToken`, then `PATCH /api/incidents/:id/resolve` marks it resolved.
+5. Helpers get *"Thank you for helping"*; every other phone that was alerted has its *Emergency Nearby* notification replaced by *"✅ Resolved"* (same Android `tag`, action `INCIDENT_RESOLVED`).
 
-If notification permission is denied, the modal opens directly instead.
+If the requester missed the push, the **Action Required** banner asks them the next time they open the app.
 
 ## Notes
 
