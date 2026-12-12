@@ -1,7 +1,8 @@
 {
   "expo": {
     "name": "RescuNet",
-    "slug": "rescunet-mobile",
+    "slug": "rescunet",
+    "owner": "pavansrivatsa97s-team",
     "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -74,6 +75,11 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "4310894c-0a98-458a-bdfb-1dff4ba5c304"
+      }
     }
   }
 }

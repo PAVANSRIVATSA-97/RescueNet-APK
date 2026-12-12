@@ -27,8 +27,7 @@ jobs:
     env:
       EXPO_PUBLIC_API_URL: https://rescunet-api.vercel.app
       NODE_OPTIONS: --max-old-space-size=4096
-      # Optional, for push notifications: repository variable with the Expo project id.
-      # v1.0.0 ships without push (the app refreshes every 30 seconds instead).
+      # Optional override of the Expo project id (app.json's extra.eas.projectId is used otherwise).
       EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
     steps:
       - uses: actions/checkout@v5
@@ -64,18 +63,19 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
-      # Optional, for push notifications on Android: repository secret GOOGLE_SERVICES_JSON
-      # with the contents of Firebase's google-services.json. Without it (and EAS_PROJECT_ID)
-      # the APK builds normally and the app uses its 30-second refresh instead of push.
+      # For push notifications on Android: GOOGLE_SERVICES_JSON (repository secret or variable)
+      # with the contents of Firebase's google-services.json. Without it the APK still builds
+      # and the app uses its 30-second refresh instead of push.
       - name: Add Firebase config (optional)
         env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON || vars.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+            node -e "const p=require('./google-services.json').client.map(c=>c.client_info.android_client_info.package_name);if(!p.includes('com.pavan.rescunet'))throw new Error('google-services.json has no com.pavan.rescunet app: '+p)"
             echo "google-services.json written: push notifications enabled"
           else
-            echo "No GOOGLE_SERVICES_JSON secret: building without push notifications"
+            echo "No GOOGLE_SERVICES_JSON: building without push notifications"
           fi
 
       - name: Generate native Android project
