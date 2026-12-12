@@ -70,6 +70,8 @@ export interface IncidentDoc {
   helpers?: HelperEntry[];
   resolutionRequestedBy?: ResolutionRequest | null;
   resolvedByHelper?: ResolutionRequest | null;
+  /** Users sent the "Emergency Nearby" push (server-only; never returned by the API). */
+  alertedUserIds?: ObjectId[];
   creatorSnapshot: { name: string; email: string; phone: string };
   title: string;
   category: Category;

@@ -10,7 +10,7 @@ export const PUSH_TOKEN_RE = /^Expo(nent)?PushToken\[[^\]\s]{1,200}\]$/;
 /** Android notification channels the app creates on the phone (a push to a missing channel is not shown). */
 export const CHANNELS = { alerts: 'emergency-alerts', safety: 'safety-verification' } as const;
 
-export type PushAction = 'VIEW_INCIDENT' | 'VERIFY_SAFETY' | 'INCIDENT_UPDATE' | 'HELP_THANKS';
+export type PushAction = 'VIEW_INCIDENT' | 'VERIFY_SAFETY' | 'INCIDENT_UPDATE' | 'HELP_THANKS' | 'INCIDENT_RESOLVED';
 
 export interface PushMessage {
   to: string;
@@ -20,7 +20,19 @@ export interface PushMessage {
   channelId: (typeof CHANNELS)[keyof typeof CHANNELS];
   priority?: 'default' | 'normal' | 'high';
   sound?: 'default';
+  /**
+   * Android: a notification with the same tag replaces the one already on the phone, even
+   * while the app is closed. Every push about one emergency uses incidentTag(id), so a phone
+   * shows one notification per emergency with its latest news ("Emergency Nearby" →
+   * "Resolved", "Are You Safe?" → …).
+   */
+  tag?: string;
 }
+
+/** The Android notification tag shared by every push about one emergency. */
+export const incidentTag = (incidentId: string) => `incident-${incidentId}`;
+/** "Are You Safe?" keeps its own tag, so a later "Help is on the way" can't replace the question. */
+export const safetyTag = (incidentId: string) => `incident-${incidentId}-safety`;
 
 interface Ticket {
   status: 'ok' | 'error';

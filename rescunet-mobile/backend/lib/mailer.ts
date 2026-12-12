@@ -24,13 +24,13 @@ export async function sendOtpEmail(to: string, code: string, purpose: 'signup' |
   const reset = purpose === 'reset';
   const heading = reset ? 'Reset your Security PIN' : 'Verify your email';
   const intro = reset
-    ? 'Someone asked to reset the Security PIN of your RescuNet profile. Enter this code in the app to choose a new PIN.'
+    ? "Here's your code to reset your Security PIN. Enter it in the RescuNet app to choose a new PIN."
     : 'Enter this code in the RescuNet app to finish setting up your owner profile.';
   const info = await getTransport().sendMail({
     from,
     to,
     subject: reset ? `${code} is your RescuNet PIN reset code` : `${code} is your RescuNet verification code`,
-    text: `${intro} Your code is ${code}. It expires in 10 minutes. If you did not request it, you can ignore this email; your PIN stays the same.`,
+    text: `${intro} Your code: ${code}. It expires in 10 minutes. If you did not ask for it, you can ignore this email; your PIN stays the same.`,
     html: `
       <div style="font-family: sans-serif; text-align: center; padding: 40px; background-color: #f8fafc;">
         <div style="background-color: white; padding: 30px; border-radius: 24px; border: 1px solid #e2e8f0; max-width: 400px; margin: auto;">

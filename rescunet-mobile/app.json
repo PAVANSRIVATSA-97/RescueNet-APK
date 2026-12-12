@@ -3,7 +3,7 @@
     "name": "RescuNet",
     "slug": "rescunet",
     "owner": "pavansrivatsa97s-team",
-    "version": "1.0.1",
+    "version": "1.0.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "rescunet",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.pavan.rescunet",
-      "versionCode": 2,
+      "versionCode": 3,
       "permissions": [
         "INTERNET",
         "ACCESS_FINE_LOCATION",

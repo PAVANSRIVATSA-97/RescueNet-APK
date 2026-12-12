@@ -7,7 +7,7 @@ import type { Filter } from 'mongodb';
 import { collections } from '../../lib/db';
 import { EARTH_RADIUS_KM, HELP_RADIUS_KM } from '../../lib/geo';
 import { HttpError, body, queryParam, requireOwner, route } from '../../lib/http';
-import { CHANNELS, sendPush } from '../../lib/push';
+import { CHANNELS, incidentTag, sendPush } from '../../lib/push';
 import { CATEGORY_LABELS, toIncident, type IncidentDoc, type IncidentStatus } from '../../lib/types';
 import * as v from '../../lib/validate';
 
@@ -94,8 +94,13 @@ export default route({
         body: `${doc.title} within ${HELP_RADIUS_KM} km — Tap to view & help`,
         data: { incidentId: insertedId.toHexString(), action: 'VIEW_INCIDENT' },
         channelId: CHANNELS.alerts,
+        tag: incidentTag(insertedId.toHexString()),
       })),
     );
+    // Remembered so that, once it is resolved, their "Emergency Nearby" alert can be replaced with "Resolved".
+    if (nearby.length) {
+      await incidents.updateOne({ _id: insertedId }, { $set: { alertedUserIds: nearby.map((u) => u._id) } });
+    }
 
     return res.status(201).json({
       success: true,

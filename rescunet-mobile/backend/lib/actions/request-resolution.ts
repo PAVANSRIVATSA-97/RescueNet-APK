@@ -7,7 +7,7 @@ import { collections } from '../db';
 import { requireNearby } from '../geo';
 import { HttpError, body, objectIdParam, requireOwner, route } from '../http';
 import { loadIncident, loadUser, saveLocation } from '../incident';
-import { CHANNELS, pushToUser } from '../push';
+import { CHANNELS, pushToUser, safetyTag } from '../push';
 import { requesterOf, toIncident } from '../types';
 
 export default route({
@@ -50,10 +50,11 @@ export default route({
     const requester = await loadUser(requesterId);
     const notified = await pushToUser(requester?.expoPushToken, {
       title: 'Are You Safe? Confirm Resolution',
-      body: `${user.name} marked '${incident.title}' as resolved. Tap to verify you are safe.`,
+      body: `${user.name} marked '${incident.title}' as resolved. Tap to view and confirm you're safe.`,
       data: { incidentId: id.toHexString(), action: 'VERIFY_SAFETY', helperName: user.name },
       channelId: CHANNELS.safety,
       priority: 'high',
+      tag: safetyTag(id.toHexString()),
     });
     return res.status(200).json({
       success: true,

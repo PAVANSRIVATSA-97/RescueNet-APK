@@ -3,10 +3,12 @@
 //   { verificationMethod: "biometric" }                   ← after the phone's fingerprint/face check
 // Works from active (requester self-resolves / cancels) or pending_confirmation
 // (a helper asked). Saves who helped. Returns { incident }.
+// Pushes (all tagged incidentTag(id), so each replaces that emergency's earlier notification):
+// helpers get "Thank you for helping"; everyone else who got "Emergency Nearby" gets "Resolved".
 import { collections } from '../db';
 import { HttpError, body, objectIdParam, requireOwner, route } from '../http';
 import { loadIncident } from '../incident';
-import { CHANNELS, sendPush } from '../push';
+import { CHANNELS, incidentTag, sendPush } from '../push';
 import { verifyToken } from '../security';
 import { helpersOf, requesterOf, toIncident } from '../types';
 
@@ -54,23 +56,44 @@ export default route({
     );
     const result = updated ?? (await loadIncident(id));
 
-    // Thank everyone who helped: whoever offered help, plus the helper who marked it resolved.
     if (updated) {
+      const incidentId = id.toHexString();
+      const tag = incidentTag(incidentId); // replaces the "Emergency Nearby" alert still on their phones
+      const { users } = await collections();
+      // Thank everyone who helped: whoever offered help, plus the helper who marked it resolved.
       const ids = [...helpersOf(incident).map((h) => h.userId), ...(incident.resolutionRequestedBy ? [incident.resolutionRequestedBy.userId] : [])];
-      const unique = ids.filter((hid, i) => !hid.equals(user._id) && ids.findIndex((x) => x.equals(hid)) === i);
-      if (unique.length) {
-        const { users } = await collections();
-        const helpers = await users.find({ _id: { $in: unique }, expoPushToken: { $type: 'string' } }, { projection: { name: 1, expoPushToken: 1 } }).toArray();
-        await sendPush(
-          helpers.map((h) => ({
-            to: h.expoPushToken!,
-            title: `Thank you for helping, ${firstName(h.name)}! 💚`,
-            body: `${firstName(user.name)} confirmed they're safe. Your help with '${incident.title}' made a real difference.`,
-            data: { incidentId: id.toHexString(), action: 'HELP_THANKS', requesterName: user.name },
+      const helperIds = ids.filter((hid, i) => !hid.equals(user._id) && ids.findIndex((x) => x.equals(hid)) === i);
+      // Everyone else who was alerted: their "Emergency Nearby" turns into "Resolved, no help needed".
+      const othersIds = (incident.alertedUserIds ?? []).filter((uid) => !uid.equals(user._id) && !helperIds.some((h) => h.equals(uid)));
+      const [helpers, others] = await Promise.all(
+        [helperIds, othersIds].map((list) =>
+          list.length
+            ? users.find({ _id: { $in: list }, expoPushToken: { $type: 'string' } }, { projection: { name: 1, expoPushToken: 1 } }).toArray()
+            : Promise.resolve([]),
+        ),
+      );
+      const helperTokens = new Set(helpers.map((h) => h.expoPushToken));
+      const resolvedBy = incident.resolutionRequestedBy ? ` with help from ${incident.resolutionRequestedBy.name}` : '';
+      await sendPush([
+        ...helpers.map((h) => ({
+          to: h.expoPushToken!,
+          title: `Thank you for helping, ${firstName(h.name)}! 💚`,
+          body: `${firstName(user.name)} confirmed they're safe. Your help with '${incident.title}' made a real difference.`,
+          data: { incidentId, action: 'HELP_THANKS' as const, requesterName: user.name },
+          channelId: CHANNELS.alerts,
+          tag,
+        })),
+        ...others
+          .filter((o) => !helperTokens.has(o.expoPushToken))
+          .map((o) => ({
+            to: o.expoPushToken!,
+            title: `✅ Resolved: ${incident.title}`,
+            body: `${firstName(user.name)} is safe${resolvedBy}. No help is needed any more.`,
+            data: { incidentId, action: 'INCIDENT_RESOLVED' as const },
             channelId: CHANNELS.alerts,
+            tag,
           })),
-        );
-      }
+      ]);
     }
     return res.status(200).json({ success: true, incident: toIncident(result, { includeEmail: true }) });
   },

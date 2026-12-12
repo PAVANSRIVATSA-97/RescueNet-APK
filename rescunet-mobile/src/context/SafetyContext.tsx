@@ -5,7 +5,7 @@ import { SafetyVerificationModal } from '@/components/SafetyVerificationModal';
 import { useToast } from '@/components/Toast';
 import * as api from '@/lib/api';
 import { toPoint } from '@/lib/geo';
-import { pushData, setupNotifications } from '@/lib/notifications';
+import { clearStaleNotifications, pushData, setupNotifications } from '@/lib/notifications';
 import { MAP_ROUTE } from '@/lib/routes';
 import type { Incident } from '@/lib/types';
 import { useApp } from './AppContext';
@@ -23,8 +23,12 @@ import { isOwnPin, useOwner } from './OwnerContext';
 interface SafetyValue {
   /** The requester's own pins a helper marked resolved, waiting for "I'm safe". */
   pendingMine: Incident[];
-  /** Opens the biometric / PIN check for one of the requester's own pins. */
-  openVerification: (incidentId: string) => void;
+  /**
+   * Opens the safety check for one of the requester's own pins. With ask (from the
+   * "Are You Safe?" notification) it first asks "I'm safe" / "I still need help";
+   * otherwise it goes straight to the biometric / PIN check.
+   */
+  openVerification: (incidentId: string, options?: { ask?: boolean }) => void;
   offerHelp: (pin: Incident) => Promise<void>;
   /** Helper slid "Mark as Resolved". Resolves nothing: it asks the requester to confirm. */
   requestResolution: (pin: Incident) => Promise<void>;
@@ -41,9 +45,9 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 export function SafetyProvider({ children }: { children: ReactNode }) {
   const { status, token, profile, myIncidents, refreshProfile } = useOwner();
-  const { pins, refresh, applyIncident, focusPin, userLocation, requestLocation } = useApp();
+  const { pins, lastUpdated, error, refresh, applyIncident, focusPin, userLocation, requestLocation } = useApp();
   const toast = useToast();
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [active, setActive] = useState<{ id: string; ask: boolean; helperName?: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const handled = useRef(new Set<string>());
   /** Open pins this user offered help on, and pins already thanked for (push or in-app). */
@@ -61,13 +65,17 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
       Notifications.clearLastNotificationResponseAsync().catch(() => {});
       refresh();
       if (data.action === 'VERIFY_SAFETY') {
-        setActiveId(data.incidentId);
+        // Open the app on the question itself: "I'm safe" / "I still need help".
+        setActive({ id: data.incidentId, ask: true, helperName: data.helperName });
       } else if (data.action === 'VIEW_INCIDENT') {
         focusPin(data.incidentId);
         router.navigate(MAP_ROUTE);
+      } else if (data.action === 'INCIDENT_RESOLVED') {
+        router.navigate(MAP_ROUTE);
+        toast.show({ kind: 'success', title: 'Emergency resolved', message: 'The person is safe. No help is needed any more.' });
       }
     },
-    [refresh, focusPin],
+    [refresh, focusPin, toast],
   );
 
   useEffect(() => {
@@ -83,13 +91,25 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
       if (!data) return;
       // The push banner already says thank you: don't repeat it in the app.
       if (data.action === 'HELP_THANKS') thanked.current.add(data.incidentId);
+      if (data.action === 'INCIDENT_RESOLVED') {
+        thanked.current.add(data.incidentId);
+        toast.show({ kind: 'success', title: 'Emergency resolved', message: n.request.content.body ?? 'No help is needed any more.' });
+      }
       refresh();
     });
     return () => {
       tapSub.remove();
       recvSub.remove();
     };
-  }, [status, onTap, refresh]);
+  }, [status, onTap, refresh, toast]);
+
+  // Each time the open emergencies are (re)loaded, clear notifications about ones that are over:
+  // the server already swaps them for "Resolved" on Android, this tidies up whatever is left.
+  useEffect(() => {
+    if (status !== 'ready' || !lastUpdated || error) return;
+    const open = new Map(pins.map((p) => [p.id, p.status]));
+    clearStaleNotifications((id) => open.get(id));
+  }, [status, pins, lastUpdated, error]);
 
   // When a pin this user helped with leaves the map, the requester confirmed they are safe:
   // say thank you in the app too (covers Expo Go and phones without push).
@@ -191,17 +211,31 @@ export function SafetyProvider({ children }: { children: ReactNode }) {
     [run, applyIncident, toast],
   );
 
-  const close = useCallback(() => setActiveId(null), []);
+  const close = useCallback(() => setActive(null), []);
+  const openVerification = useCallback(
+    (id: string, options?: { ask?: boolean }) => setActive({ id, ask: !!options?.ask }),
+    [],
+  );
 
   const value = useMemo<SafetyValue>(
-    () => ({ pendingMine, openVerification: setActiveId, offerHelp, requestResolution, declineResolution, busyId }),
-    [pendingMine, offerHelp, requestResolution, declineResolution, busyId],
+    () => ({ pendingMine, openVerification, offerHelp, requestResolution, declineResolution, busyId }),
+    [pendingMine, openVerification, offerHelp, requestResolution, declineResolution, busyId],
   );
 
   return (
     <SafetyContext.Provider value={value}>
       {children}
-      {activeId ? <SafetyVerificationModal key={activeId} incidentId={activeId} onClose={close} /> : null}
+      {active ? (
+        <SafetyVerificationModal
+          key={`${active.id}-${active.ask}`}
+          incidentId={active.id}
+          ask={active.ask}
+          helperName={active.helperName}
+          onDecline={declineResolution}
+          declining={busyId === active.id}
+          onClose={close}
+        />
+      ) : null}
     </SafetyContext.Provider>
   );
 }

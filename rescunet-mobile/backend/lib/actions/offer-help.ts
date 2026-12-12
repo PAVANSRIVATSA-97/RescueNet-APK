@@ -5,7 +5,7 @@ import { collections } from '../db';
 import { requireNearby } from '../geo';
 import { HttpError, body, objectIdParam, requireOwner, route } from '../http';
 import { loadIncident, loadUser, saveLocation } from '../incident';
-import { CHANNELS, pushToUser } from '../push';
+import { CHANNELS, incidentTag, pushToUser } from '../push';
 import { requesterOf, toIncident } from '../types';
 
 export default route({
@@ -32,6 +32,7 @@ export default route({
         body: `${user.name} offered to help with '${incident.title}'.`,
         data: { incidentId: id.toHexString(), action: 'VIEW_INCIDENT' },
         channelId: CHANNELS.alerts,
+        tag: incidentTag(id.toHexString()),
       });
     }
     const updated = await loadIncident(id);

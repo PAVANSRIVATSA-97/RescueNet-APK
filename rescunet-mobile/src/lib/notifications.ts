@@ -6,8 +6,11 @@ import { AndroidImportance, AndroidNotificationVisibility } from 'expo-notificat
 /** Android channels. The server sends pushes to these ids; a push to a channel missing on the phone is not shown. */
 export const CHANNELS = { alerts: 'emergency-alerts', safety: 'safety-verification' } as const;
 
-/** What a RescuNet push asks the app to do when tapped. */
-export type PushAction = 'VIEW_INCIDENT' | 'VERIFY_SAFETY' | 'INCIDENT_UPDATE' | 'HELP_THANKS';
+/**
+ * What a RescuNet push asks the app to do when tapped. INCIDENT_RESOLVED replaces the
+ * "Emergency Nearby" alert (same Android tag) on phones that were alerted but did not help.
+ */
+export type PushAction = 'VIEW_INCIDENT' | 'VERIFY_SAFETY' | 'INCIDENT_UPDATE' | 'HELP_THANKS' | 'INCIDENT_RESOLVED';
 
 export interface PushData {
   incidentId: string;
@@ -15,7 +18,7 @@ export interface PushData {
   helperName?: string;
 }
 
-const ACTIONS: PushAction[] = ['VIEW_INCIDENT', 'VERIFY_SAFETY', 'INCIDENT_UPDATE', 'HELP_THANKS'];
+const ACTIONS: PushAction[] = ['VIEW_INCIDENT', 'VERIFY_SAFETY', 'INCIDENT_UPDATE', 'HELP_THANKS', 'INCIDENT_RESOLVED'];
 
 // Show RescuNet pushes as heads-up banners even while the app is open.
 Notifications.setNotificationHandler({
@@ -79,6 +82,32 @@ export async function getExpoPushToken(): Promise<string | null> {
     return (await Notifications.getExpoPushTokenAsync({ projectId: id })).data;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Removes RescuNet notifications from the tray that are out of date: alerts for emergencies
+ * that are no longer open, "Are You Safe?" for ones no longer waiting, and "Resolved" notices
+ * (the app is open, so they were seen). `openStatus(id)` is the emergency's status if it is
+ * still on the map, else undefined. `keep` is a notification that just arrived. Best effort.
+ */
+export async function clearStaleNotifications(openStatus: (incidentId: string) => string | undefined, keep?: string): Promise<void> {
+  try {
+    const shown = await Notifications.getPresentedNotificationsAsync();
+    await Promise.all(
+      shown.map((n) => {
+        const data = pushData(n);
+        if (!data || n.request.identifier === keep) return null;
+        const status = openStatus(data.incidentId);
+        const stale =
+          data.action === 'INCIDENT_RESOLVED' ||
+          (data.action === 'VERIFY_SAFETY' && status !== 'pending_confirmation') ||
+          ((data.action === 'VIEW_INCIDENT' || data.action === 'INCIDENT_UPDATE') && !status);
+        return stale ? Notifications.dismissNotificationAsync(n.request.identifier).catch(() => {}) : null;
+      }),
+    );
+  } catch {
+    /* not critical */
   }
 }
 
